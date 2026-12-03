@@ -377,6 +377,27 @@ defmodule GridCodec.SchemaEvolutionTest do
       assert result.count == 10
       assert result.balance_after == nil
     end
+
+    test "rejects every truncation of the historical fixed block" do
+      {:ok, binary} = NoSinceV1.encode(%NoSinceV1{id: 42, count: 10})
+      {:ok, header, payload} = GridCodec.Header.decode(binary)
+      wire_header = binary_part(binary, 0, byte_size(binary) - byte_size(payload))
+
+      for size <- 0..(header.block_length - 1) do
+        truncated = binary_part(payload, 0, size)
+        framed = wire_header <> truncated
+
+        assert OptionalFixedNoVersionReader.decode(framed) == {:error, :invalid_binary}
+
+        assert OptionalFixedNoVersionReader.decode(framed, validate: :decoded) ==
+                 {:error, :invalid_binary}
+
+        assert OptionalFixedNoVersionReader.decode(truncated,
+                 header: false,
+                 __gridcodec_header__: header
+               ) == {:error, :invalid_binary}
+      end
+    end
   end
 
   describe "header: false path is unaffected" do
@@ -993,6 +1014,45 @@ defmodule GridCodec.SchemaEvolutionTest do
       assert entries == GridCodec.Group.to_list(out.orders)
       assert Enum.all?(entries, &(&1.autotransfer == false))
       assert Enum.map(entries, & &1.price) == Enum.map(1..8, &(&1 * 10))
+    end
+
+    test "typed groups retain entry boundaries when the writer adds a field" do
+      entries = [
+        %SE.OrderEntryV2{price: 100, qty: 5, autotransfer: true},
+        %SE.OrderEntryV2{price: 200, qty: 7, autotransfer: false}
+      ]
+
+      assert {:ok, payload} =
+               SE.OrderBookV2.encode(%SE.OrderBookV2{market_id: 42, orders: entries},
+                 header: false
+               )
+
+      assert {:ok, %SE.OrderBookV1{orders: orders}} =
+               SE.OrderBookV1.decode(payload, header: false)
+
+      expected = [%SE.OrderEntryV1{price: 100, qty: 5}, %SE.OrderEntryV1{price: 200, qty: 7}]
+
+      assert orders.block_length > orders.current_block_length
+      assert GridCodec.Group.count(orders) == 2
+      assert GridCodec.Group.to_list(orders) == expected
+      assert Enum.to_list(GridCodec.Group.stream(orders)) == expected
+      assert GridCodec.Group.to_lists_parallel([orders], threshold: 0) == [expected]
+    end
+
+    test "inline groups skip fields that the reader does not declare" do
+      entries = [%{a: 10, b: 1, c: 100}, %{a: 20, b: 2, c: 200}]
+
+      assert {:ok, payload} =
+               SE.InlineGroupV2.encode(%SE.InlineGroupV2{id: 9, items: entries}, header: false)
+
+      assert {:ok, %SE.InlineGroupV1{items: items}} =
+               SE.InlineGroupV1.decode(payload, header: false)
+
+      expected = [%{a: 10, b: 1}, %{a: 20, b: 2}]
+
+      assert GridCodec.Group.get_entry(items, 1) == {:ok, %{a: 20, b: 2}}
+      assert GridCodec.Group.to_list(items) == expected
+      assert Enum.to_list(GridCodec.Group.stream(items)) == expected
     end
 
     test "same-version path is byte-identical (no padding allocated)" do

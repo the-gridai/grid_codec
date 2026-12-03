@@ -4,6 +4,7 @@ defmodule GridCodec.BatchTest do
   alias GridCodec.Batch.PaddedUnion
   alias GridCodec.Batch.PerTypeGroups
   alias GridCodec.Batch.TypedFrames
+  require GridCodec.Batch.TypedFrames.Wire, as: TypedFrameWire
 
   alias GridCodec.TestSupport.Batch.LargeCommand
   alias GridCodec.TestSupport.Batch.MediumCommand
@@ -84,6 +85,43 @@ defmodule GridCodec.BatchTest do
     assert SmallCommand.block_length() == 16
     assert MediumCommand.block_length() == 48
     assert LargeCommand.block_length() == 80
+  end
+
+  test "typed frame batch body size fits the header's 32-bit word" do
+    assert TypedFrameWire.batch_size(4_294_967_291) == 4_294_967_295
+
+    assert_raise ArgumentError, "typed frame batch body exceeds 4294967295 bytes", fn ->
+      TypedFrameWire.batch_size(4_294_967_292)
+    end
+  end
+
+  test "typed frames cannot use bytes beyond the declared body to complete a frame" do
+    assert TypedFrames.decode(<<3::little-32, 0::little-32>>, []) ==
+             {:error, {:invalid_body_size, 3}}
+
+    assert TypedFrames.decode(<<4::little-32, 1::little-32, 0::little-32, 0, 0::little-16>>, []) ==
+             {:error, :truncated_frame}
+
+    assert TypedFrames.decode(
+             <<11::little-32, 1::little-32, 0::little-32, 0, 1::little-16, 42>>,
+             []
+           ) ==
+             {:error, :truncated_frame}
+
+    assert TypedFrames.decode(<<5::little-32, 0::little-32, 42>>, []) ==
+             {:error, :unexpected_frame_data}
+  end
+
+  test "typed frames parse leaves bytes after a complete declared body" do
+    entry = make_small(99)
+    {:ok, binary} = TypedFrames.encode([entry], @type_specs)
+    suffix = <<0, 255, 1>>
+    {batch, ^suffix} = TypedFrames.parse_with_rest!(binary <> suffix, @type_specs)
+
+    assert TypedFrames.count(batch) == 1
+    assert TypedFrames.wire_size(batch) == byte_size(binary)
+    assert {:ok, {0, 0, decoded}} = TypedFrames.get(batch, 0)
+    assert entries_equal?(entry, decoded)
   end
 
   # ----------------------------------------------------------------

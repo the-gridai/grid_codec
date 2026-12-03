@@ -139,13 +139,10 @@ defmodule GridCodec.Group do
     :entries_offset,
     :entry_decoder,
     :batch_decoder,
-    # Version-aware decoding (fixed groups only). When an older writer produced
-    # shorter entries than the current entry layout, `block_length` (read from
-    # the wire header) is the *writer's* entry size and `current_block_length`
-    # is the reader's. Each entry is padded from `null_block` up to
-    # `current_block_length` before decoding. Both are `nil` for paths that do
-    # not participate in entry version padding (framed/scalar groups, batches,
-    # and the public `parse/3` API), which keeps the fast path allocation-free.
+    # Version-aware decoding (fixed groups only). `block_length` is the writer's
+    # entry size and `current_block_length` is the reader's. Short entries are
+    # padded from `null_block`; long entries are trimmed to the reader's size.
+    # `current_block_length` and `null_block` are nil for unversioned paths.
     :current_block_length,
     :null_block
   ]
@@ -165,6 +162,7 @@ defmodule GridCodec.Group do
   This function validates:
   - Entry count doesn't exceed u16 max (65,535)
   - Entry size doesn't exceed u16 max (65,535 bytes)
+  - Each entry occupies at least one byte
   - All entries have consistent size
 
   ## Limits
@@ -185,7 +183,7 @@ defmodule GridCodec.Group do
 
     # Security: Validate entry count fits in u16
     if num_entries > @max_u16 do
-      raise ArgumentError, "Group entry count #{num_entries} exceeds u16 max (#{@max_u16})"
+      raise_entry_count!(num_entries)
     end
 
     case entries do
@@ -197,9 +195,13 @@ defmodule GridCodec.Group do
         first_encoded = entry_encoder.(first)
         block_length = byte_size(first_encoded)
 
+        if block_length == 0 do
+          raise ArgumentError, "Nonempty fixed groups require a positive entry size"
+        end
+
         # Security: Validate entry size fits in u16
         if block_length > @max_u16 do
-          raise ArgumentError, "Entry size #{block_length} exceeds u16 max (#{@max_u16})"
+          raise_entry_size!(block_length)
         end
 
         # Security: Validate total data won't overflow
@@ -233,11 +235,21 @@ defmodule GridCodec.Group do
   Fast encoding for auto-generated groups where block_length is known at compile time.
 
   Skips per-entry size validation and first-entry double-encoding.
+  Checks that the entry width and count fit in the group header.
   Uses single-pass count+encode via `:lists.mapfoldl`.
   """
-  @spec encode_fast(list(), (term() -> binary()), pos_integer()) :: binary()
+  @spec encode_fast(list(), (term() -> binary()), non_neg_integer()) :: binary()
   def encode_fast([], _entry_encoder, _block_length) do
     <<0::little-16, 0::little-16>>
+  end
+
+  def encode_fast([_ | _], entry_encoder, 0) when is_function(entry_encoder, 1) do
+    raise ArgumentError, "Nonempty fixed groups require a positive entry size"
+  end
+
+  def encode_fast([_ | _], entry_encoder, block_length)
+      when is_function(entry_encoder, 1) and is_integer(block_length) and block_length > @max_u16 do
+    raise_entry_size!(block_length)
   end
 
   def encode_fast(entries, entry_encoder, block_length)
@@ -245,7 +257,21 @@ defmodule GridCodec.Group do
     {encoded, count} =
       :lists.mapfoldl(fn entry, n -> {entry_encoder.(entry), n + 1} end, 0, entries)
 
+    if count > @max_u16 do
+      raise_entry_count!(count)
+    end
+
     :erlang.iolist_to_binary([<<block_length::little-16, count::little-16>> | encoded])
+  end
+
+  @doc false
+  @spec raise_entry_count!(pos_integer()) :: no_return()
+  def raise_entry_count!(count) do
+    raise ArgumentError, "Group entry count #{count} exceeds u16 max (#{@max_u16})"
+  end
+
+  defp raise_entry_size!(block_length) do
+    raise ArgumentError, "Entry size #{block_length} exceeds u16 max (#{@max_u16})"
   end
 
   # ============================================================================
@@ -455,6 +481,16 @@ defmodule GridCodec.Group do
     <<entry::binary, padding::binary>>
   end
 
+  defp fit_entry(entry, wire_bl, current_bl, null_block)
+       when is_integer(current_bl) and wire_bl < current_bl,
+       do: pad_entry(entry, wire_bl, current_bl, null_block)
+
+  defp fit_entry(entry, wire_bl, current_bl, _null_block)
+       when is_integer(current_bl) and wire_bl > current_bl,
+       do: binary_part(entry, 0, current_bl)
+
+  defp fit_entry(entry, _wire_bl, _current_bl, _null_block), do: entry
+
   @doc """
   Parses a group and returns `{group, rest_binary}` in one call.
 
@@ -509,9 +545,9 @@ defmodule GridCodec.Group do
   each entry is padded up to the current size before decoding so appended
   `:optional`/defaulted entry fields resolve to `nil`/default.
 
-  Fast path: when the wire `block_length` already matches (or exceeds) the
-  current size, behavior is byte-for-byte identical to `parse_with_rest!/3` and
-  no padding is allocated.
+  With a larger wire entry (newer writer), the reader decodes only the prefix
+  it knows. Entry boundaries always use the wire size. Matching sizes retain
+  the batch decoder fast path.
   """
   @spec parse_with_rest!(
           binary(),
@@ -556,6 +592,20 @@ defmodule GridCodec.Group do
       nil,
       nil
     )
+  end
+
+  defp parse_with_rest!(
+         _binary,
+         0,
+         num_in_group,
+         _rest,
+         _entry_decoder,
+         _batch_decoder,
+         _current_bl,
+         _null_block
+       )
+       when num_in_group > 0 do
+    raise ArgumentError, "Nonempty fixed groups require a positive entry size"
   end
 
   defp parse_with_rest!(
@@ -639,15 +689,7 @@ defmodule GridCodec.Group do
       {:error, {:entry_out_of_bounds, index, entry_offset, block_length, byte_size(binary)}}
     else
       entry_binary = binary_part(binary, entry_offset, block_length)
-
-      entry_binary =
-        if is_integer(current_bl) and current_bl > block_length do
-          pad_entry(entry_binary, block_length, current_bl, null_block)
-        else
-          entry_binary
-        end
-
-      decoder.(entry_binary)
+      decoder.(fit_entry(entry_binary, block_length, current_bl, null_block))
     end
   end
 
@@ -747,10 +789,8 @@ defmodule GridCodec.Group do
   @spec to_list(t()) :: [map()]
   def to_list(%__MODULE__{num_in_group: 0}), do: []
 
-  # Version-aware slow path: historical writer used a smaller entry size than the
-  # current entry layout. The batch fast path strides by the current entry size
-  # and would misalign on shorter entries, so decode each entry individually and
-  # pad it up to the current size before decoding.
+  # Version-aware entries must be split at the writer's stride. The batch
+  # decoder assumes every entry has the reader's width.
   def to_list(%__MODULE__{
         binary: binary,
         num_in_group: n,
@@ -760,9 +800,9 @@ defmodule GridCodec.Group do
         current_block_length: current_bl,
         null_block: null_block
       })
-      when is_integer(current_bl) and current_bl > bl do
+      when is_integer(current_bl) and current_bl != bl do
     data = binary_part(binary, offset, n * bl)
-    decode_all_padded(data, bl, current_bl, null_block, decoder, [])
+    decode_all_versioned(data, bl, current_bl, null_block, decoder, [])
   end
 
   def to_list(%__MODULE__{
@@ -796,14 +836,13 @@ defmodule GridCodec.Group do
     decode_all_sequential(rest, bl, decoder, [decoded | acc])
   end
 
-  defp decode_all_padded(<<>>, _bl, _current_bl, _null_block, _decoder, acc),
+  defp decode_all_versioned(<<>>, _bl, _current_bl, _null_block, _decoder, acc),
     do: :lists.reverse(acc)
 
-  defp decode_all_padded(data, bl, current_bl, null_block, decoder, acc) do
+  defp decode_all_versioned(data, bl, current_bl, null_block, decoder, acc) do
     <<entry::binary-size(^bl), rest::binary>> = data
-    padded = pad_entry(entry, bl, current_bl, null_block)
-    {:ok, decoded} = decoder.(padded)
-    decode_all_padded(rest, bl, current_bl, null_block, decoder, [decoded | acc])
+    {:ok, decoded} = decoder.(fit_entry(entry, bl, current_bl, null_block))
+    decode_all_versioned(rest, bl, current_bl, null_block, decoder, [decoded | acc])
   end
 
   # ============================================================================
@@ -821,6 +860,9 @@ defmodule GridCodec.Group do
 
   Falls back to sequential `to_list/1` when total data is below
   the parallel threshold (#{@parallel_threshold_bytes} bytes).
+
+  Returns the decoded lists in the order of the input groups. If a decoder
+  raises, throws, or exits, its failure is propagated to the caller.
 
   ## Options
 
@@ -850,26 +892,97 @@ defmodule GridCodec.Group do
     if total_bytes < threshold do
       Enum.map(groups, &to_list/1)
     else
-      parent = self()
+      decode_in_parallel(groups)
+    end
+  end
 
-      refs =
-        Enum.map(groups, fn group ->
-          ref = make_ref()
-          heap_est = group.num_in_group * 100 + 1000
+  defp decode_in_parallel(groups) do
+    reply_to = :erlang.alias()
 
-          :erlang.spawn_opt(
-            fn -> send(parent, {ref, to_list(group)}) end,
-            [{:min_heap_size, heap_est}, {:fullsweep_after, 0}, {:priority, :high}]
-          )
+    try do
+      workers =
+        groups
+        |> Enum.with_index()
+        |> Enum.reduce(%{}, fn {group, index}, workers ->
+          {pid, monitor} =
+            try do
+              start_decode_worker(group, reply_to)
+            catch
+              kind, reason ->
+                demonitor_decode_workers(workers)
+                :erlang.raise(kind, reason, __STACKTRACE__)
+            end
 
-          ref
+          Map.put(workers, pid, {monitor, index})
         end)
 
-      Enum.map(refs, fn ref ->
-        receive do
-          {^ref, result} -> result
-        end
-      end)
+      try do
+        count = map_size(workers)
+        results = collect_parallel_results(reply_to, workers, count, %{})
+        Enum.map(0..(count - 1), &Map.fetch!(results, &1))
+      catch
+        kind, reason ->
+          demonitor_decode_workers(workers)
+          :erlang.raise(kind, reason, __STACKTRACE__)
+      end
+    after
+      :erlang.unalias(reply_to)
+      # Drain replies already in the mailbox when the address was deactivated.
+      discard_decode_replies(reply_to)
+    end
+  end
+
+  defp start_decode_worker(group, reply_to) do
+    heap_estimate = group.num_in_group * 100 + 1000
+
+    :erlang.spawn_opt(
+      fn ->
+        outcome =
+          try do
+            {:ok, to_list(group)}
+          catch
+            kind, reason -> {:raised, kind, reason, __STACKTRACE__}
+          end
+
+        send(reply_to, {reply_to, self(), outcome})
+      end,
+      [:monitor, {:min_heap_size, heap_estimate}, {:fullsweep_after, 0}, {:priority, :high}]
+    )
+  end
+
+  defp collect_parallel_results(_reply_to, _workers, 0, results), do: results
+
+  defp collect_parallel_results(reply_to, workers, remaining, results) do
+    receive do
+      {^reply_to, pid, {:ok, entries}} ->
+        {monitor, index} = Map.fetch!(workers, pid)
+        :erlang.demonitor(monitor, [:flush])
+
+        collect_parallel_results(
+          reply_to,
+          workers,
+          remaining - 1,
+          Map.put(results, index, entries)
+        )
+
+      {^reply_to, _pid, {:raised, kind, reason, stacktrace}} ->
+        :erlang.raise(kind, reason, stacktrace)
+
+      {:DOWN, monitor, :process, pid, reason}
+      when is_map_key(workers, pid) and elem(:erlang.map_get(pid, workers), 0) == monitor ->
+        exit(reason)
+    end
+  end
+
+  defp demonitor_decode_workers(workers) do
+    Enum.each(workers, fn {_pid, {monitor, _index}} -> :erlang.demonitor(monitor, [:flush]) end)
+  end
+
+  defp discard_decode_replies(reply_to) do
+    receive do
+      {^reply_to, _pid, _outcome} -> discard_decode_replies(reply_to)
+    after
+      0 -> :ok
     end
   end
 

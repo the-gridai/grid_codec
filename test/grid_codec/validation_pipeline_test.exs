@@ -384,6 +384,20 @@ defmodule GridCodec.ValidationPipelineTest do
   end
 
   describe "binary validation" do
+    test "reports truncated byte ranges as invalid binaries" do
+      payload = <<5::little-signed-64>>
+      assert ValidationCodec.validate_binary(payload, header: false) == {:error, :invalid_binary}
+      assert ValidationCodec.validate_binary(framed_binary(payload)) == {:error, :invalid_binary}
+    end
+
+    test "uses null padding for fields missing from the writer's fixed block" do
+      binary =
+        <<8::little-16, 9903::little-16, 99::little-16, 1::little-16, 5::little-64, 1::little-64>>
+
+      assert {:ok, %OptionalCompareCodec{a: 5, b: nil}} = OptionalCompareCodec.decode(binary)
+      assert OptionalCompareCodec.validate_binary(binary) == :ok
+    end
+
     test "validates framed binaries with binary-capable validators" do
       payload = <<5::little-signed-64, 3::little-signed-64, 9::8>>
       binary = framed_binary(payload)
@@ -418,6 +432,21 @@ defmodule GridCodec.ValidationPipelineTest do
   end
 
   describe "decode validation modes" do
+    test "preserves validation for an older fixed block after the header is stripped" do
+      header = %{block_length: 8, template_id: 9903, schema_id: 99, version: 1}
+      payload = <<5::little-64>>
+      framed = <<8::little-16, 9903::little-16, 99::little-16, 1::little-16, payload::binary>>
+      expected = {:ok, %OptionalCompareCodec{a: 5, b: nil}}
+      opts = [header: false, __gridcodec_header__: header]
+
+      assert OptionalCompareCodec.validate_binary(payload, opts) == :ok
+
+      for mode <- [:binary, :both] do
+        assert OptionalCompareCodec.decode(framed, validate: mode) == expected
+        assert OptionalCompareCodec.decode(payload, [validate: mode] ++ opts) == expected
+      end
+    end
+
     test "decode(validate: :binary) rejects invalid framed binaries" do
       binary = framed_binary(<<5::little-signed-64, 3::little-signed-64, 9::8>>)
 

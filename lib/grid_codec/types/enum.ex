@@ -59,6 +59,9 @@ defmodule GridCodec.Types.Enum do
   | `:u16` | 2 bytes | 0-65534 (65535 = null) |
   | `:u32` | 4 bytes | 0-4294967294 (max = null) |
 
+  Declared values must be in the range for the chosen encoding. The `nil`
+  label is reserved for the null sentinel.
+
   ## Unknown Values
 
   When decoding unknown values, GridCodec returns the raw integer:
@@ -191,6 +194,7 @@ defmodule GridCodec.Types.Enum do
     encoding = Module.get_attribute(env.module, :enum_encoding)
 
     {size, null_value, encode_spec, decode_spec} = encoding_specs(encoding)
+    validate_declarations!(values, encoding, null_value, env)
     known_type_ast = known_union_ast(values)
     encoded_type_ast = quote(do: <<_::unquote(size * 8)>>)
     known_names = Enum.map(values, fn {name, _} -> name end)
@@ -230,37 +234,12 @@ defmodule GridCodec.Types.Enum do
     get_raw_little_ast = get_raw_value_ast(size, :little)
     get_raw_big_ast = get_raw_value_ast(size, :big)
 
-    # Lookup maps kept for backward compatibility (public encode/decode API)
-    _to_int_map = Map.new(values)
-    _to_atom_map = Map.new(values, fn {k, v} -> {v, k} end)
-
-    # Pre-build inline case clauses for encode_ast and decode_value_ast.
-    # These turn atom↔int conversion into direct comparisons (JIT jump tables)
-    # instead of runtime function calls + map lookups.
-    encode_atom_clauses =
-      for {atom_name, int_val} <- values do
-        {:->, [], [[atom_name], int_val]}
-      end
-
-    decode_int_clauses =
-      for {atom_name, int_val} <- values do
-        {:->, [], [[int_val], atom_name]}
-      end
-
-    # Pattern-matched function clauses for to_integer/to_atom
-    to_int_fn_clauses =
-      for {atom_name, int_val} <- values do
-        quote do
-          def to_integer(unquote(atom_name)), do: unquote(int_val)
-        end
-      end
-
-    to_atom_fn_clauses =
-      for {atom_name, int_val} <- values do
-        quote do
-          def to_atom(unquote(int_val)), do: unquote(atom_name)
-        end
-      end
+    # Both callers use the same ordered literal clauses. Keeping them inline
+    # lets the BEAM compile dispatch to direct comparisons or jump tables.
+    encode_atom_clauses = declaration_clauses(values, :encode)
+    decode_int_clauses = declaration_clauses(values, :decode)
+    to_int_fn_clauses = function_clauses(:to_integer, encode_atom_clauses)
+    to_atom_fn_clauses = function_clauses(:to_atom, decode_int_clauses)
 
     quote do
       @moduledoc unquote(moduledoc_value)
@@ -415,14 +394,15 @@ defmodule GridCodec.Types.Enum do
             :big -> unquote(Macro.escape(encode_spec_big))
           end
 
-        nil_clause = {:->, [], [[nil], null_val]}
-        v_var = Macro.var(:__v__, __MODULE__)
-        int_guard = {:when, [], [v_var, {:is_integer, [], [v_var]}]}
-        int_clause = {:->, [], [[int_guard], v_var]}
-        all_clauses = [nil_clause | atom_clauses] ++ [int_clause]
-
         get_ast = quote do: :maps.get(unquote(field_name), unquote(data_var), unquote(default))
-        case_ast = {:case, [], [get_ast, [do: all_clauses]]}
+
+        case_ast =
+          GridCodec.Types.Enum.encode_case_ast(
+            get_ast,
+            null_val,
+            atom_clauses,
+            Macro.var(:__v__, __MODULE__)
+          )
 
         quote do
           unquote(case_ast) :: unquote(encode_spec)
@@ -445,12 +425,12 @@ defmodule GridCodec.Types.Enum do
         null = unquote(null_value)
         int_clauses = unquote(Macro.escape(decode_int_clauses))
 
-        null_clause = {:->, [], [[null], nil]}
-        fallback_var = Macro.var(:__raw__, __MODULE__)
-        fallback_clause = {:->, [], [[fallback_var], fallback_var]}
-        all_clauses = [null_clause | int_clauses] ++ [fallback_clause]
-
-        {:case, [], [var, [do: all_clauses]]}
+        GridCodec.Types.Enum.decode_case_ast(
+          var,
+          null,
+          int_clauses,
+          Macro.var(:__raw__, __MODULE__)
+        )
       end
 
       @impl GridCodec.Type
@@ -464,16 +444,19 @@ defmodule GridCodec.Types.Enum do
             :big -> unquote(Macro.escape(encode_spec_big))
           end
 
-        null_clause = {:->, [], [[null], nil]}
-        fallback_var = Macro.var(:__raw__, __MODULE__)
-        fallback_clause = {:->, [], [[fallback_var], fallback_var]}
-        all_clauses = [null_clause | int_clauses] ++ [fallback_clause]
+        case_ast =
+          GridCodec.Types.Enum.decode_case_ast(
+            quote(do: raw_int),
+            null,
+            int_clauses,
+            Macro.var(:__raw__, __MODULE__)
+          )
 
         quote do
           <<_::binary-size(unquote(offset)), raw_int::unquote(decode_spec), _::binary>> =
             unquote(payload_var)
 
-          unquote({:case, [], [quote(do: raw_int), [do: all_clauses]]})
+          unquote(case_ast)
         end
       end
 
@@ -515,6 +498,61 @@ defmodule GridCodec.Types.Enum do
         end
       end
     end
+  end
+
+  @doc false
+  def declaration_clauses([], _direction), do: []
+
+  def declaration_clauses([{name, code} | rest], :encode) do
+    [{:->, [], [[name], code]} | declaration_clauses(rest, :encode)]
+  end
+
+  def declaration_clauses([{name, code} | rest], :decode) do
+    [{:->, [], [[code], name]} | declaration_clauses(rest, :decode)]
+  end
+
+  @doc false
+  def encode_case_ast(value, null, declarations, fallback_var) do
+    nil_clause = {:->, [], [[nil], null]}
+    int_guard = {:when, [], [fallback_var, {:is_integer, [], [fallback_var]}]}
+    int_clause = {:->, [], [[int_guard], fallback_var]}
+    {:case, [], [value, [do: [nil_clause | declarations] ++ [int_clause]]]}
+  end
+
+  @doc false
+  def decode_case_ast(value, null, declarations, fallback_var) do
+    null_clause = {:->, [], [[null], nil]}
+    fallback_clause = {:->, [], [[fallback_var], fallback_var]}
+    {:case, [], [value, [do: [null_clause | declarations] ++ [fallback_clause]]]}
+  end
+
+  defp function_clauses(name, clauses) do
+    for {:->, [], [[input], output]} <- clauses do
+      quote do
+        def unquote(name)(unquote(input)), do: unquote(output)
+      end
+    end
+  end
+
+  defp validate_declarations!(values, encoding, null_value, env) do
+    Enum.each(values, fn
+      {nil, _value} ->
+        raise CompileError,
+          file: env.file,
+          line: env.line,
+          description: "The nil enum label is reserved for the null sentinel"
+
+      {name, value} when value < 0 or value >= null_value ->
+        raise CompileError,
+          file: env.file,
+          line: env.line,
+          description:
+            "Enum value #{inspect(name)} is #{value}. #{inspect(encoding)} declarations require " <>
+              "a value from 0 to #{null_value - 1} because #{null_value} is reserved for null"
+
+      _declaration ->
+        :ok
+    end)
   end
 
   # Helper to get encoding specifications

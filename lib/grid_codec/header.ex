@@ -123,6 +123,71 @@ defmodule GridCodec.Header do
     {:error, {:insufficient_data, byte_size(binary), @header_size}}
   end
 
+  # Shared decoder gate for strict readers.
+  @doc false
+  @spec decode_for(binary(), non_neg_integer(), non_neg_integer(), non_neg_integer()) ::
+          {:ok, header_info(), binary()} | {:error, term()}
+  def decode_for(binary, template_id, schema_id, max_version) do
+    case decode(binary) do
+      {:ok, %{template_id: actual_template, schema_id: actual_schema, version: actual_version}, _} =
+          result ->
+        cond do
+          actual_template != template_id ->
+            {:error, {:template_id_mismatch, actual_template, template_id}}
+
+          actual_schema != schema_id ->
+            {:error, {:schema_id_mismatch, actual_schema, schema_id}}
+
+          actual_version > max_version ->
+            {:error, {:version_too_new, actual_version, max_version}}
+
+          true ->
+            result
+        end
+
+      {:error, _} = error ->
+        error
+    end
+  end
+
+  # Decoder gate for fixed-append forward readers. A newer version is accepted
+  # only when it carries a fixed block strictly larger than the reader's.
+  @doc false
+  @spec decode_for_forward(
+          binary(),
+          non_neg_integer(),
+          non_neg_integer(),
+          non_neg_integer(),
+          non_neg_integer()
+        ) :: {:ok, header_info(), binary()} | {:error, term()}
+  def decode_for_forward(binary, template_id, schema_id, max_version, reader_block_length) do
+    case decode(binary) do
+      {:ok,
+       %{
+         template_id: actual_template,
+         schema_id: actual_schema,
+         version: actual_version,
+         block_length: actual_block_length
+       }, _} = result ->
+        cond do
+          actual_template != template_id ->
+            {:error, {:template_id_mismatch, actual_template, template_id}}
+
+          actual_schema != schema_id ->
+            {:error, {:schema_id_mismatch, actual_schema, schema_id}}
+
+          actual_version > max_version and actual_block_length <= reader_block_length ->
+            {:error, {:version_too_new, actual_version, max_version}}
+
+          true ->
+            result
+        end
+
+      {:error, _} = error ->
+        error
+    end
+  end
+
   @doc """
   Decodes a message header, raising on error.
   """

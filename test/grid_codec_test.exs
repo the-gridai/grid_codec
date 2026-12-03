@@ -22,6 +22,23 @@ defmodule GridCodecTest do
     end
   end
 
+  defmodule RefinedUUID do
+    alias GridCodec.Types.UUID
+
+    use GridCodec.Type.Refined, base: UUID
+
+    @impl true
+    def refine(_value), do: :ok
+  end
+
+  defmodule RefinedUUIDCodec do
+    use GridCodec.Struct
+
+    defcodec do
+      field(:id, RefinedUUID)
+    end
+  end
+
   # > 64 bytes total to ensure refc binary behavior for sub-binary tests
   # header(8) + uuid(16) + uuid(16) + u64(8) + u64(8) + u64(8) + u32(4) = 68 bytes
   defmodule LargeUUIDCodec do
@@ -282,6 +299,19 @@ defmodule GridCodecTest do
   end
 
   describe "GridCodec.Binary" do
+    test "get with copy detaches a refined UUID from its parent binary" do
+      require RefinedUUIDCodec
+
+      id = <<1::128>>
+      {:ok, record} = RefinedUUIDCodec.encode(%RefinedUUIDCodec{id: id})
+      binary = record <> :binary.copy(<<0>>, 1_024)
+      copy = RefinedUUIDCodec.get(binary, :id, copy: true)
+
+      assert GridCodec.Type.getter_returns_binary?(RefinedUUID)
+      assert copy == id
+      assert :binary.referenced_byte_size(copy) == 16
+    end
+
     test "detach/1 copies binary fields in decoded struct" do
       trace_id = :crypto.strong_rand_bytes(16)
       span_id = :crypto.strong_rand_bytes(16)
