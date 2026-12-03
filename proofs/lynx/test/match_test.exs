@@ -105,8 +105,7 @@ defmodule GridCodec.Lynx.MatchTest do
 
     law predicates_reject_terms_too_short_for_their_fields(wire),
       requires: not is_binary(wire) or byte_size(wire) < 9,
-      expects:
-        OctetMatches.seven?(wire) === false and OctetMatches.above_three?(wire) === false,
+      expects: OctetMatches.seven?(wire) === false and OctetMatches.above_three?(wire) === false,
       proof: ~LEAN"""
       exact GridCodecProofs.MatchPredicates.shortPredicates wire requires
       """
