@@ -18,6 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ArgumentError`. A scalar framed-group entry whose frame holds bytes beyond
   its value, and a variable-length field with a partial length prefix, are now
   rejected instead of being read as valid or absent.
+- **Short binaries in `defmatch`** — generated matchers return `false` (or
+  `:no_match` with `select:`) for a binary too short to hold the fields they
+  read, instead of raising `MatchError`.
+- **Null fields in `defmatch`** — a `where` condition that reads a null field
+  no longer matches, so `where count > 3` is `false` for a null `count`, and
+  `band/2` or arithmetic on a null field no longer raises. Conditions that
+  mention `nil` themselves, such as `where count == nil`, keep plain Elixir
+  semantics.
 
 ## [0.51.1] - 2026-10-28
 

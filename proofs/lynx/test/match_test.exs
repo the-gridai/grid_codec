@@ -15,10 +15,12 @@ defmodule GridCodec.Lynx.MatchTest do
   def framed(<<_::binary-size(8), count, flag, _::binary>>),
     do: {count_value(count), flag_value(flag)}
 
-  def payload(<<count, flag, _::binary>>), do: {count_value(count), flag_value(flag)}
+  def payload(<<count, _::binary>>), do: count_value(count)
+  def payload(_), do: nil
 
+  # A condition that reads a null field does not match.
   def selected({count, flag}) do
-    if flag == true and Bitwise.band(count, 1) == 1,
+    if flag == true and count != nil and Bitwise.band(count, 1) == 1,
       do: {:match, %{count: count, enabled: flag}},
       else: :no_match
   end
@@ -32,6 +34,7 @@ defmodule GridCodec.Lynx.MatchTest do
     assert OctetMatches.payload_seven?(binary_part(wire, 8, 2))
     assert OctetMatches.seven?(:not_a_binary) == false
     assert OctetMatches.enabled_count(:not_a_binary) == :no_match
+    assert OctetMatches.seven?(binary_part(wire, 0, 8)) == false
   end
 
   laws "generated match predicates", options: [maxRecDepth: 8192] do
@@ -45,7 +48,7 @@ defmodule GridCodec.Lynx.MatchTest do
           {count, _flag} = framed(wire)
 
           OctetMatches.seven?(wire) === (count == 7) and
-            OctetMatches.above_three?(wire) === count > 3
+            OctetMatches.above_three?(wire) === (count != nil and count > 3)
         ),
       proof: ~LEAN"""
       cases wire <;>
@@ -65,12 +68,8 @@ defmodule GridCodec.Lynx.MatchTest do
       """
 
     law payload_predicates_read_from_offset_zero(wire),
-      requires: is_binary(wire) and byte_size(wire) >= 2,
-      expects:
-        (
-          {count, _flag} = payload(wire)
-          OctetMatches.payload_seven?(wire) === (count == 7)
-        ),
+      requires: is_binary(wire),
+      expects: OctetMatches.payload_seven?(wire) === (payload(wire) == 7),
       proof: ~LEAN"""
       cases wire <;>
         simp [«payload_predicates_read_from_offset_zero:requires/1», Erlang.erlang.«is_binary/1»]
@@ -80,20 +79,13 @@ defmodule GridCodec.Lynx.MatchTest do
       case neg => simp [aligned] at requires
       subst last
       rcases storage with ⟨⟨bytes⟩⟩
-      have long : 2 ≤ bytes.length := by
-        simp [Erlang.erlang.«byte_size/1», Erlang.erlang.«>=/2», ByteArray.size] at requires
-        have short : ¬ (bytes.length : Int) < 2 := fun less => requires (Int.compare_eq_lt.mpr less)
-        omega
-      obtain ⟨head, a, b, rest, size, rfl⟩ := GridCodecProofs.MatchPredicates.splitAt bytes 0 long
-      obtain rfl := List.length_eq_zero_iff.mp size
-      exact GridCodecProofs.MatchPredicates.payload a b rest
+      exact GridCodecProofs.MatchPredicates.payload bytes
       """
 
     law selectors_return_the_bound_fields(wire),
-      requires: is_binary(wire) and byte_size(wire) >= 10 and elem(framed(wire), 0) != nil,
+      requires: is_binary(wire) and byte_size(wire) >= 10,
       expects: OctetMatches.enabled_count(wire) === selected(framed(wire)),
       proof: ~LEAN"""
-      have original := requires
       cases wire <;>
         simp [«selectors_return_the_bound_fields:requires/1», Erlang.erlang.«is_binary/1»]
           at requires
@@ -105,10 +97,25 @@ defmodule GridCodec.Lynx.MatchTest do
       have long : 10 ≤ bytes.length := by
         simp [Erlang.erlang.«byte_size/1», Erlang.erlang.«>=/2», ByteArray.size] at requires
         have short : ¬ (bytes.length : Int) < 10 :=
-          fun less => requires.1 (Int.compare_eq_lt.mpr less)
+          fun less => requires (Int.compare_eq_lt.mpr less)
         omega
       obtain ⟨head, a, b, rest, size, rfl⟩ := GridCodecProofs.MatchPredicates.splitAt bytes 8 long
-      exact GridCodecProofs.MatchPredicates.selector head a b rest size original
+      exact GridCodecProofs.MatchPredicates.selector head a b rest size
+      """
+
+    law predicates_reject_terms_too_short_for_their_fields(wire),
+      requires: not is_binary(wire) or byte_size(wire) < 9,
+      expects:
+        OctetMatches.seven?(wire) === false and OctetMatches.above_three?(wire) === false,
+      proof: ~LEAN"""
+      exact GridCodecProofs.MatchPredicates.shortPredicates wire requires
+      """
+
+    law selectors_reject_terms_too_short_for_their_fields(wire),
+      requires: not is_binary(wire) or byte_size(wire) < 10,
+      expects: OctetMatches.enabled_count(wire) === :no_match,
+      proof: ~LEAN"""
+      exact GridCodecProofs.MatchPredicates.shortSelector wire requires
       """
   end
 end

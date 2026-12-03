@@ -59,6 +59,14 @@ defmodule GridCodec.MatchTest do
       where(kind == 3)
     end
 
+    defmatch :null_flags_above_zero?, Envelope do
+      where(flags > 0)
+    end
+
+    defmatch :null_flags?, Envelope do
+      where(flags == nil)
+    end
+
     defmatch :extract_context, Envelope, select: [:trace_id, :span_id] do
       where(flags == 1)
     end
@@ -182,6 +190,57 @@ defmodule GridCodec.MatchTest do
 
     test "returns :no_match for non-binary" do
       assert :no_match = Filters.extract_context(nil)
+    end
+  end
+
+  describe "short binaries" do
+    test "predicates return false instead of raising" do
+      bin = encode_envelope(1, 200)
+
+      # Drop message_type and the last byte of flags.
+      refute Filters.sampled?(binary_part(bin, 0, byte_size(bin) - 3))
+      # Dropping only message_type leaves flags intact: sampled? still reads it.
+      assert Filters.sampled?(binary_part(bin, 0, byte_size(bin) - 2))
+      refute Filters.sampled?(<<>>)
+      refute Filters.slow_span?(<<1, 2, 3>>)
+    end
+
+    test "selectors return :no_match" do
+      bin = encode_envelope(1, 200)
+
+      assert :no_match = Filters.extract_context(binary_part(bin, 0, byte_size(bin) - 4))
+    end
+
+    test "a binary holding exactly the read fields still matches" do
+      # message_type is the last field, so the full encoding is the minimum.
+      bin = encode_envelope(1, 200)
+      assert Filters.high_message_type?(bin)
+    end
+  end
+
+  describe "null fields" do
+    defp encode_null_flags do
+      env = struct!(Envelope, trace_id: @trace_id, span_id: 42, flags: nil, message_type: 200)
+      {:ok, bin} = Envelope.encode(env)
+      bin
+    end
+
+    test "comparisons on a null field do not match" do
+      bin = encode_null_flags()
+
+      refute Filters.sampled?(bin)
+      refute Filters.not_sampled?(bin)
+      refute Filters.null_flags_above_zero?(bin)
+      assert :no_match = Filters.extract_context(bin)
+    end
+
+    test "arithmetic on a null field does not raise" do
+      refute Filters.bitwise_sampled?(encode_null_flags())
+    end
+
+    test "conditions that mention nil keep Elixir semantics" do
+      assert Filters.null_flags?(encode_null_flags())
+      refute Filters.null_flags?(encode_envelope(1, 200))
     end
   end
 
