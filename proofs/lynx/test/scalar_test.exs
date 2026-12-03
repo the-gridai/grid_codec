@@ -71,7 +71,7 @@ defmodule GridCodec.Lynx.ScalarTest do
       have skipZero :
           Lynx.Term.Bitstring.matchBinary (Lynx.Term.Bitstring.ofBits bits) (.integer 0) 8 =
             some (Lynx.Term.Bitstring.ofBits [], Lynx.Term.Bitstring.ofBits bits) := by
-        simp [Lynx.Term.Bitstring.matchBinary, Lynx.Term.Bitstring.ofBits]
+        simp [Lynx.Term.Bitstring.matchBinary_eq_bitwise, Lynx.Term.Bitstring.ofBits]
       have readByte :
           Lynx.Term.Bitstring.matchInteger (Lynx.Term.Bitstring.ofBits bits) (.integer 8) 1 false false =
             some (.integer n, Lynx.Term.Bitstring.ofBits []) := by

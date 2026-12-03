@@ -7,10 +7,13 @@ inlined getters follow the same compiler paths as consumer codecs.
 
 ## Run the suite
 
-The suite pins Lynx main at `ed83b898b1d509f52cec6c05de3a7393fbb75457`.
-Use Elixir 1.21.0-rc.0 and OTP 29.0.1 for the recorded run. Install Elan and
+The suite pins Lynx at `c2c62ca78f98beb02e31f2ebeea1cf56aff768ef` on
+`rparcus/lynx` branch `integration`. That is Lynx main `897f785` with
+josevalim/lynx#30 and #34–#38 merged. The proofs rely on those changes,
+for example `matchBinary_eq_bitwise` and the `list_to_tuple/1` model. Move
+the pin back to josevalim/lynx once they land. Use Elixir 1.21.0-rc.0 and OTP 29.0.1 for the recorded run. Install Elan and
 put `lake` on `PATH`. The proof project's `lean-toolchain` pins Lean 4.36.0.
-[Lynx commit](https://github.com/josevalim/lynx/commit/ed83b898b1d509f52cec6c05de3a7393fbb75457) · [Elan](https://github.com/leanprover/elan)
+[Lynx commit](https://github.com/rparcus/lynx/commit/c2c62ca78f98beb02e31f2ebeea1cf56aff768ef) · [Elan](https://github.com/leanprover/elan)
 
 ```sh
 cd proofs/lynx

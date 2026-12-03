@@ -345,7 +345,7 @@ defmodule GridCodec.Lynx.StringErrorsTest do
         have nonnegative : 0 ≤ length := by omega
         have cannotRead : Lynx.Term.Bitstring.matchBinary (GridCodecProofs.wireBytes body) (.integer length) 8 = none := by
           have unavailable : ¬ length.toNat * 8 ≤ body.length * 8 := by omega
-          simp [Lynx.Term.Bitstring.matchBinary, GridCodecProofs.wireBytes, GridCodecProofs.aligned_bit_length,
+          simp [Lynx.Term.Bitstring.matchBinary_eq_bitwise, GridCodecProofs.wireBytes, GridCodecProofs.aligned_bit_length,
             ByteArray.size, unavailable, nonnegative]
         refine ⟨1, fun depth enough => ?_⟩
         cases depth with
@@ -415,7 +415,7 @@ defmodule GridCodec.Lynx.StringErrorsTest do
         have nonnegative : 0 ≤ length := by omega
         have cannotRead : Lynx.Term.Bitstring.matchBinary (GridCodecProofs.wireBytes body) (.integer length) 8 = none := by
           have unavailable : ¬ length.toNat * 8 ≤ body.length * 8 := by omega
-          simp [Lynx.Term.Bitstring.matchBinary, GridCodecProofs.wireBytes, GridCodecProofs.aligned_bit_length,
+          simp [Lynx.Term.Bitstring.matchBinary_eq_bitwise, GridCodecProofs.wireBytes, GridCodecProofs.aligned_bit_length,
             ByteArray.size, unavailable, nonnegative]
         refine ⟨1, fun depth enough => ?_⟩
         cases depth with
@@ -475,7 +475,7 @@ defmodule GridCodec.Lynx.StringErrorsTest do
         have nonnegative : 0 ≤ length := by omega
         have cannotRead : Lynx.Term.Bitstring.matchBinary (GridCodecProofs.wireBytes body) (.integer length) 8 = none := by
           have unavailable : ¬ length.toNat * 8 ≤ body.length * 8 := by omega
-          simp [Lynx.Term.Bitstring.matchBinary, GridCodecProofs.wireBytes, GridCodecProofs.aligned_bit_length,
+          simp [Lynx.Term.Bitstring.matchBinary_eq_bitwise, GridCodecProofs.wireBytes, GridCodecProofs.aligned_bit_length,
             ByteArray.size, unavailable, nonnegative]
         refine ⟨1, fun depth enough => ?_⟩
         cases depth with

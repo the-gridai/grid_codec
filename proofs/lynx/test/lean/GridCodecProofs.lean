@@ -225,7 +225,7 @@ theorem matchBinary_byte_prefix (head tail : List UInt8) :
   have width : headBits.length = head.length * 8 := by
     simpa [headBits, ByteArray.size] using aligned_bit_length ⟨head.toArray⟩
   rw [whole]
-  simp only [matchBinary, ofBits, pack_toBits]
+  simp only [matchBinary_eq_bitwise, ofBits, pack_toBits]
   simp [← width]
   exact ⟨ofBits_wireBytes head, ofBits_wireBytes tail⟩
 

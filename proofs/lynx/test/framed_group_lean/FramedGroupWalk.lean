@@ -123,7 +123,7 @@ theorem shortInteger (bytes : List UInt8) (width : Int) (little : Bool)
 theorem shortBinary (bytes : List UInt8) (width : Nat) (short : bytes.length < width) :
     matchBinary (wireBytes bytes) (.integer width) 8 = none := by
   have tooShort : ¬width * 8 ≤ bytes.length * 8 := by omega
-  simp [matchBinary, wireBytes, toBits_length_aligned, ByteArray.size, tooShort]
+  simp [matchBinary_eq_bitwise, wireBytes, toBits_length_aligned, ByteArray.size, tooShort]
 
 theorem acceptsTail (bytes : List UInt8) :
     matchTail (wireBytes bytes) (.atom "all") 1 = true := by

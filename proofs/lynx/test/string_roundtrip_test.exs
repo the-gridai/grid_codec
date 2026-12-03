@@ -93,7 +93,7 @@ defmodule GridCodec.Lynx.StringRoundtripTest do
             Lynx.Term.Bitstring.matchBinary (Lynx.Term.Bitstring.ofBits (payload ++ tailBits))
                 (.integer size) 8 =
               some (Lynx.Term.Bitstring.ofBits payload, Lynx.Term.Bitstring.ofBits tailBits) := by
-          simp only [Lynx.Term.Bitstring.matchBinary, Lynx.Term.Bitstring.ofBits,
+          simp only [Lynx.Term.Bitstring.matchBinary_eq_bitwise, Lynx.Term.Bitstring.ofBits,
             Lynx.Term.Bitstring.pack_toBits]
           simp [← payloadSize]
         rw [original, tailOriginal] at readPayload

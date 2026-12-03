@@ -40,7 +40,9 @@ defmodule GridCodec.Lynx.TypedFramesTest do
 
   defp overflow_reason(payload) do
     length = Integer.to_string(byte_size(payload))
-    {:argument_error, <<"TypedFrames payload length ", length::binary, " exceeds u16 max (65535)">>}
+
+    {:argument_error,
+     <<"TypedFrames payload length ", length::binary, " exceeds u16 max (65535)">>}
   end
 
   defp wire_entries?([]), do: true
@@ -100,7 +102,6 @@ defmodule GridCodec.Lynx.TypedFramesTest do
     prelude "lean"
     postlude("typed_frame_lean")
 
-    cutoff &:erlang.list_to_tuple/1
     cutoff &Map.new/2
 
     law typed_frame_writer_emits_positional_octets(sequence, tag, payload),
