@@ -349,6 +349,14 @@ variable payloads after each migration-shaped update.
 | `@syntax` change | Parser validation test, formatter emission test, `WIRE_SYNTAX_VERSION_CHANGED` test |
 | Cross-schema enum | Export test verifying relative import paths + self-contained files |
 | `types:` option | Compiler test with explicit mapping + auto-resolve fallback |
+| Change to code a Lynx law covers | Re-run `cd proofs/lynx && LYNX_CACHE=0 mix test`; repair the law or proof, never weaken its `requires:` silently (see formal-verification skill) |
+| Bug found by a proof | Runtime regression test that fails on the old code **and** the Lynx law that exposed it |
+| Raising verification coverage | New Lynx law with an independent reference spec, mutation-checked, plus a ledger update in `docs/verification-coverage.md` |
+
+Runtime tests and Lynx laws are complementary: property tests sample inputs,
+Lynx laws cover the whole stated domain of compiled code. Prefer a Lynx law
+for wire-format contracts (exact octets, offsets, error terms, suffix
+preservation) and keep runtime regressions for every bug either one finds.
 
 ## Test File Conventions
 

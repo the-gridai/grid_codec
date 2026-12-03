@@ -65,6 +65,15 @@ Key generation functions:
 
 See `docs/elixir-1.20-upgrade/summary.md`.
 
+**Formal verification — generated code is under proof:** Lynx laws in
+`proofs/lynx` check the *compiled* output of this module (header gate,
+getters, `decode/2`, `validate_binary/2`, typed-frame writers, refinement,
+`new/1`/`update/2`). Before reshaping generated code, read the
+**formal-verification** skill. In particular: do not change the arity of a
+proved function (add a new one), avoid higher-order stdlib calls such as
+`Keyword.take/2` or `Enum.*` in generated decode/encode paths, and re-run
+`cd proofs/lynx && LYNX_CACHE=0 mix test` after compiler changes.
+
 Related runtime path:
 - `lib/grid_codec/transcoder.ex` — compile-time binary-to-binary field extraction;
   supports `validate: false | :source | :target | :both`, source `validate_binary/1`,
@@ -393,6 +402,9 @@ any feature that changes the architecture, check whether this skill needs updati
   syntax example to show the new construct.
 - [ ] **Callback/option tables** — Did you add new type callbacks, field options,
   or macro options? Update the relevant tables.
+- [ ] **Verification ledger** — Did the change touch a contract in
+  `docs/verification-coverage.md`? Re-run the Lynx suite and keep the row's
+  status and law names accurate (see the formal-verification skill).
 
 **Rule of thumb**: if you had to figure out "where does this need to go?" during
 development, that knowledge should be captured here so the next change doesn't
@@ -404,6 +416,7 @@ require the same discovery.
 mix format
 mix credo --strict
 mix test                    # all tests must pass
+(cd proofs/lynx && LYNX_CACHE=0 mix test && elixir coverage.exs)  # Lynx proofs
 cd example_app && mix grid_codec.export  # regenerate .grid baselines
 # Update CHANGELOG.md
 # Bump version in mix.exs

@@ -30,6 +30,14 @@ cd example_app && mix test
 cd example_app && mix dialyzer --force-check
 ```
 
+**Formal verification (matches CI `Lynx Proofs`):** requires Elixir
+1.21.0-rc.0 / OTP 29.0.1 and `elan`. See the formal-verification skill.
+
+```bash
+cd proofs/lynx && mix deps.get --only test
+cd proofs/lynx && LYNX_CACHE=0 mix test && elixir coverage.exs
+```
+
 All must pass with zero issues. If any fail, fix before proceeding.
 
 ### SQL compatibility gate
