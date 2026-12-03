@@ -835,29 +835,25 @@ defmodule GridCodec.SchemaEvolutionTest do
     end
   end
 
-  describe "appended :since group on historical payload raises catchable error" do
+  describe "appended :since group on historical payload returns an error" do
     # When v2 appends a typed group, a historical v1 payload has an empty tail
-    # where the group header is expected. Group.parse_with_rest!/3 previously
-    # lacked a short-binary guard and raised an uncatchable FunctionClauseError;
-    # it now raises a catchable ArgumentError so consumers can detect the missing
-    # group and synthesize/pad it (grid_codec does not yet version-gate groups).
-    test "Mod.decode/1 (header path) raises catchable ArgumentError" do
+    # where the group header is expected. Decoding returns the documented
+    # `{:error, :invalid_binary}` instead of raising, so consumers can detect the
+    # missing group and synthesize/pad it (grid_codec does not yet version-gate groups).
+    test "Mod.decode/1 (header path) returns invalid_binary" do
       v1 = %SE.AppendedGroupV1{id: 999}
       {:ok, binary} = SE.AppendedGroupV1.encode(v1)
 
-      assert_raise ArgumentError, ~r/Group binary too short/, fn ->
-        SE.AppendedGroupV2.decode(binary)
-      end
+      assert SE.AppendedGroupV2.decode(binary) == {:error, :invalid_binary}
     end
 
-    test "registry-style header-stripped decode raises catchable ArgumentError" do
+    test "registry-style header-stripped decode returns invalid_binary" do
       v1 = %SE.AppendedGroupV1{id: 999}
       {:ok, binary} = SE.AppendedGroupV1.encode(v1)
       {:ok, header, payload} = GridCodec.Header.decode(binary)
 
-      assert_raise ArgumentError, ~r/Group binary too short/, fn ->
-        SE.AppendedGroupV2.decode(payload, header: false, __gridcodec_header__: header)
-      end
+      assert SE.AppendedGroupV2.decode(payload, header: false, __gridcodec_header__: header) ==
+               {:error, :invalid_binary}
     end
 
     test "same-version payload with present group still decodes" do

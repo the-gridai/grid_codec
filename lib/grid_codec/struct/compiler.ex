@@ -2146,8 +2146,10 @@ defmodule GridCodec.Struct.Compiler do
 
     quote do
       defp unquote(fn_name)(unquote(binary_var)) do
-        {value, _rest} = unquote(decode_call)
-        {:ok, value}
+        case unquote(decode_call) do
+          {value, <<>>} -> {:ok, value}
+          {_value, extra} -> {:error, {:unexpected_frame_data, byte_size(extra)}}
+        end
       end
     end
   end
@@ -2488,6 +2490,21 @@ defmodule GridCodec.Struct.Compiler do
   # structured `{:error, {:required_field_absent, field}}` at the decode/1
   # boundary. Only emitted when the struct has at least one :required field,
   # so simple schemas pay zero runtime/compile-time cost.
+  # Variable-length fields and groups are parsed by helpers that raise on
+  # malformed data. Decoding untrusted bytes must still return the documented
+  # `{:error, :invalid_binary}`, as a malformed fixed block already does.
+  defp maybe_wrap_tail_rescue(body_ast, false), do: body_ast
+
+  defp maybe_wrap_tail_rescue(body_ast, true) do
+    quote do
+      try do
+        unquote(body_ast)
+      rescue
+        _ in [ArgumentError, MatchError, FunctionClauseError] -> {:error, :invalid_binary}
+      end
+    end
+  end
+
   defp maybe_wrap_required_catch(body_ast, false), do: body_ast
 
   defp maybe_wrap_required_catch(body_ast, true) do
@@ -3248,7 +3265,9 @@ defmodule GridCodec.Struct.Compiler do
 
       body = decoder_match_body_ast(fixed_patterns, result_ast)
 
-      maybe_wrap_required_catch(body, wrap_required?)
+      body
+      |> maybe_wrap_required_catch(wrap_required?)
+      |> maybe_wrap_tail_rescue(groups != [] or var_fields != [])
     end
   end
 
@@ -3382,7 +3401,9 @@ defmodule GridCodec.Struct.Compiler do
 
       body = decoder_match_body_ast(fixed_patterns, result_ast)
 
-      maybe_wrap_required_catch(body, wrap_required?)
+      body
+      |> maybe_wrap_required_catch(wrap_required?)
+      |> maybe_wrap_tail_rescue(groups != [] or var_fields != [])
     end
   end
 
@@ -3625,7 +3646,7 @@ defmodule GridCodec.Struct.Compiler do
 
     quote do
       {unquote(value_var), unquote(new_rest_var)} =
-        if byte_size(unquote(rest_var)) < unquote(var_prefix_size(type)) do
+        if unquote(rest_var) == <<>> do
           {unquote(missing_value), <<>>}
         else
           {unquote(raw_var), __rest_after_var__} = unquote(var_decode_ast(type, rest_var))
@@ -3633,10 +3654,6 @@ defmodule GridCodec.Struct.Compiler do
         end
     end
   end
-
-  defp var_prefix_size(:string8), do: 1
-  defp var_prefix_size(:string32), do: 4
-  defp var_prefix_size(_type), do: 2
 
   # ============================================================================
   # Inline Getter Macro Generation

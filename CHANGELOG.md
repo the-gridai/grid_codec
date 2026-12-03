@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `0`, the empty set that `nil` already encodes to. A bitset field appended in
   a later version, or appended to a group entry, previously read every
   declared flag as set from an older writer's message.
+- **Malformed decode tails** — `decode/2` returns `{:error, :invalid_binary}`
+  when a string field or group is truncated instead of raising
+  `ArgumentError`. A scalar framed-group entry whose frame holds bytes beyond
+  its value, and a variable-length field with a partial length prefix, are now
+  rejected instead of being read as valid or absent.
 
 ## [0.51.1] - 2026-10-28
 
