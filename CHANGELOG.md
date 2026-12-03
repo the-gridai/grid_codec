@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`Json.from_map/3` keeps `false` fields** — an atom key holding `false` no
+  longer falls through to the string key, which turned the field into `nil`, so
+  `to_map/2` followed by `from_map/3` round-trips boolean fields (#39).
+
 - **Transcoder module load order** — `use GridCodec.Transcoder` compiles its
   source and target before inspecting them, and decides at compile time whether
   to call `source.validate_binary/1`. A transcoder compiled before its source

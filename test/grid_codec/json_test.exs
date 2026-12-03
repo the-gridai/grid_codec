@@ -128,6 +128,42 @@ defmodule GridCodec.JsonTest do
       assert map.active == order.active
     end
 
+    test "to_map/2 then from_map/3 keeps false atom-keyed fields (issue #39)" do
+      order = %TestOrder{
+        id: "550e8400-e29b-41d4-a716-446655440000",
+        user_id: 7,
+        symbol: "BTC/USD",
+        quantity: 1,
+        active: false
+      }
+
+      {:ok, binary} = TestOrder.encode(order)
+      {:ok, map} = Json.to_map(binary, schema: TestOrder)
+      assert map.active == false
+
+      assert {:ok, ^binary} = Json.from_map(map, TestOrder)
+      assert {:ok, %TestOrder{active: false}} = TestOrder.decode(binary)
+    end
+
+    test "from_map/3 prefers a present atom key and falls back to the string key" do
+      {:ok, binary} =
+        Json.from_map(
+          %{
+            :active => false,
+            "active" => true,
+            "id" => "550e8400-e29b-41d4-a716-446655440000",
+            user_id: 1,
+            symbol: "A",
+            quantity: 2
+          },
+          TestOrder
+        )
+
+      assert {:ok,
+              %TestOrder{active: false, symbol: "A", id: "550e8400-e29b-41d4-a716-446655440000"}} =
+               TestOrder.decode(binary)
+    end
+
     test "to_json/2 supports schema dispatch via header" do
       order = %TestOrder{
         id: "550e8400-e29b-41d4-a716-446655440000",
