@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `band/2` or arithmetic on a null field no longer raises. Conditions that
   mention `nil` themselves, such as `where count == nil`, keep plain Elixir
   semantics.
+- **Copying char-array getters** — `get(bin, field, copy: true)` on a
+  char-array field no longer makes the Elixir 1.20 type checker warn at the
+  call site.
 
 ## [0.51.1] - 2026-10-28
 

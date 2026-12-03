@@ -3811,11 +3811,11 @@ defmodule GridCodec.Struct.Compiler do
 
   @doc false
   def wrap_with_binary_copy(getter_ast) do
+    # A call rather than an inline `case`: getters that never return nil
+    # (char arrays) would otherwise get an unreachable `nil` clause, which the
+    # Elixir 1.20+ type checker reports at every call site.
     quote do
-      case unquote(getter_ast) do
-        nil -> nil
-        bin -> :binary.copy(bin)
-      end
+      GridCodec.Binary.copy_field(unquote(getter_ast))
     end
   end
 

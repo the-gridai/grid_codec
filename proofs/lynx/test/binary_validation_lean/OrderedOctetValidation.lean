@@ -91,7 +91,7 @@ theorem agrees (lower upper suffix : Term)
   have fit : (2 : Int) ≤ (tail.length : Int) + 1 + 1 := by omega
   have prepare : «__prepare_validation_binary__/2» (wireBytes (a :: b :: tail)) (.atom "false") =
       .ok (.tuple #[.atom "ok", wireBytes (a :: b :: tail)]) := by
-    simp [«__prepare_validation_binary__/2», byteSize_wireBytes, fit, Term.true, Term.false]
+    simp [«__prepare_validation_binary__/2», byteSize_wireBytes, fit, Term.true]
   have bytesValid : «validate_binary/2» (wireBytes (a :: b :: tail)) bareOpts =
       (do let errors ← «__collect_binary_validation_errors__/1» (wireBytes (a :: b :: tail));
           «__validation_error_result__/1» errors) := by

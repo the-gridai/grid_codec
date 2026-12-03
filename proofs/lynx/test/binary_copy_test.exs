@@ -103,6 +103,7 @@ defmodule GridCodec.Lynx.BinaryCopyTest do
         GridCodecProofs.matchTail_wireBytes, Erlang.erlang.«==/2»]
       split <;>
         simp [Lynx.Term.true, Lynx.Term.false, GridCodecProofs.wireBytes,
+          Elixir.GridCodec.Binary.«copy_field/1»,
           Erlang.binary.copy_binary, Erlang.erlang.«=:=/2_self»]
       """
   end
