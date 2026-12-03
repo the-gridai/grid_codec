@@ -26,10 +26,12 @@ defmodule GridCodec.Lynx.BreakingPolicyTest do
   end
 
   def issues?([]), do: true
+
   def issues?([%Issue{} = issue | rest])
       when is_map_key(issue, :rule) and is_map_key(issue, :category) and
              is_map_key(issue, :severity),
       do: issues?(rest)
+
   def issues?(_), do: false
 
   def attached([], _overrides), do: []
@@ -51,7 +53,10 @@ defmodule GridCodec.Lynx.BreakingPolicyTest do
   test "the policy agrees with the references on the BEAM" do
     issue = %Issue{rule: :WIRE_VAR_FIELD_ADDED, category: :wire, message: "m", path: "p"}
     assert Policy.apply([issue], %{}) == attached([issue], %{})
-    assert Policy.apply([issue], %{WIRE_VAR_FIELD_ADDED: :error}) == attached([issue], %{WIRE_VAR_FIELD_ADDED: :error})
+
+    assert Policy.apply([issue], %{WIRE_VAR_FIELD_ADDED: :error}) ==
+             attached([issue], %{WIRE_VAR_FIELD_ADDED: :error})
+
     assert expected(:DOC_FIELD_DOC_CHANGED, :docs, %{}) == :warning
     assert Policy.blocking?(%{issue | severity: :info}, [:error, :info])
   end
@@ -63,7 +68,8 @@ defmodule GridCodec.Lynx.BreakingPolicyTest do
 
     law severities_follow_overrides_then_documented_defaults(rule, category, overrides),
       requires: is_map(overrides),
-      expects: Policy.severity_for(rule, category, overrides) === expected(rule, category, overrides),
+      expects:
+        Policy.severity_for(rule, category, overrides) === expected(rule, category, overrides),
       proof: ~LEAN"""
       cases overrides
       case map pairs =>

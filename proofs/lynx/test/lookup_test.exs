@@ -5,7 +5,13 @@ defmodule GridCodec.Lynx.LookupTest do
   alias GridCodec.Lookup
 
   def listing(side),
-    do: %{name: :by_side, source: {:group, :items}, into: :list, keys: [], filters: [{:eq, :side, side}]}
+    do: %{
+      name: :by_side,
+      source: {:group, :items},
+      into: :list,
+      keys: [],
+      filters: [{:eq, :side, side}]
+    }
 
   def keyed,
     do: %{name: :by_id, source: {:group, :items}, into: :map, keys: [{:all, :id}], filters: []}
