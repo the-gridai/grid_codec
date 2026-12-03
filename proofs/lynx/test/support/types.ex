@@ -33,6 +33,34 @@ defmodule GridCodec.Lynx.Types do
     flag(:write, 9)
   end
 
+  defmodule Bits8 do
+    use GridCodec.Types.Bitset, size: :u8
+
+    flag(:low, 0)
+    flag(:high, 7)
+  end
+
+  defmodule Bits16 do
+    use GridCodec.Types.Bitset, size: :u16
+
+    flag(:low, 0)
+    flag(:high, 15)
+  end
+
+  defmodule Bits32 do
+    use GridCodec.Types.Bitset, size: :u32
+
+    flag(:low, 0)
+    flag(:high, 31)
+  end
+
+  defmodule Bits64 do
+    use GridCodec.Types.Bitset, size: :u64
+
+    flag(:low, 0)
+    flag(:high, 63)
+  end
+
   defmodule Symbol do
     use GridCodec.Types.CharArray, length: 4
   end

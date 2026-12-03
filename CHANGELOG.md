@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Bitset padding for absent fields** — bitsets now report `null_value/0` as
+  `0`, the empty set that `nil` already encodes to. A bitset field appended in
+  a later version, or appended to a group entry, previously read every
+  declared flag as set from an older writer's message.
+
 ## [0.51.1] - 2026-10-28
 
 ### Fixed

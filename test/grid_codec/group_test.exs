@@ -347,27 +347,27 @@ defmodule GridCodec.GroupTest do
   end
 
   test "generated fixed-group encoder rejects nonempty zero-width entries" do
-    entry_codec = GridCodec.GroupTest.ZeroWidthEntry
-    group_codec = GridCodec.GroupTest.ZeroWidthGroup
-
     # Capture the field-macro diagnostic from this deliberately fieldless codec.
-    Code.with_diagnostics(fn ->
-      defmodule ZeroWidthEntry do
-        use GridCodec.Struct, doc_examples: false
+    {[{entry_codec, _}, {group_codec, _}], _diagnostics} =
+      Code.with_diagnostics(fn ->
+        Code.compile_string("""
+        defmodule GridCodec.GroupTest.ZeroWidthEntry do
+          use GridCodec.Struct, doc_examples: false
 
-        defcodec do
-          virtual :metadata, default: nil
+          defcodec do
+            virtual :metadata, default: nil
+          end
         end
-      end
 
-      defmodule ZeroWidthGroup do
-        use GridCodec.Struct, doc_examples: false
+        defmodule GridCodec.GroupTest.ZeroWidthGroup do
+          use GridCodec.Struct, doc_examples: false
 
-        defcodec do
-          group :entries, of: ZeroWidthEntry
+          defcodec do
+            group :entries, of: GridCodec.GroupTest.ZeroWidthEntry
+          end
         end
-      end
-    end)
+        """)
+      end)
 
     assert entry_codec.block_length() == 0
 
