@@ -2,6 +2,7 @@ module
 
 public import Lynx
 public import Lynx.Modules.Erlang.erlang
+public import Lynx.Modules.Erlang.binary
 
 @[expose] public section
 
@@ -301,5 +302,74 @@ theorem at_depth (minimum : Nat) {result : Nat → Prop}
   refine ⟨minimum, fun depth enough => ?_⟩
   obtain ⟨extra, rfl⟩ : ∃ extra, depth = extra + minimum := ⟨depth - minimum, by omega⟩
   exact checked extra
+
+/-- The bytes a fixed character array keeps: everything before the first NUL. -/
+def beforeNul (bytes : List UInt8) : List UInt8 :=
+  bytes.takeWhile (· != 0)
+
+theorem beforeNul_length_le (bytes : List UInt8) : (beforeNul bytes).length ≤ bytes.length :=
+  (List.takeWhile_sublist _).length_le
+
+theorem beforeNul_cases (bytes : List UInt8) :
+    (beforeNul bytes = bytes ∧ 0 ∉ bytes) ∨
+    ∃ suffix, bytes = beforeNul bytes ++ 0 :: suffix ∧ 0 ∉ beforeNul bytes := by
+  induction bytes with
+  | nil => exact Or.inl ⟨rfl, List.not_mem_nil⟩
+  | cons byte bytes ih =>
+    by_cases zero : byte = 0
+    · subst byte
+      exact Or.inr ⟨bytes, by simp [beforeNul], by simp [beforeNul]⟩
+    · have consPrefix : beforeNul (byte :: bytes) = byte :: beforeNul bytes := by
+        simp [beforeNul, zero]
+      rw [consPrefix]
+      rcases ih with ⟨whole, nonzero⟩ | ⟨suffix, shape, nonzero⟩
+      · left
+        simp [whole, Ne.symm zero, nonzero]
+      · exact Or.inr ⟨suffix, congrArg (List.cons byte) shape, by simp [Ne.symm zero, nonzero]⟩
+
+theorem take_beforeNul (bytes : List UInt8) :
+    bytes.take (beforeNul bytes).length = beforeNul bytes :=
+  (List.prefix_iff_eq_take.mp (List.takeWhile_prefix _)).symm
+
+theorem binaryPart_beforeNul (bytes : List UInt8) :
+    Erlang.erlang.«binary_part/3» (wireBytes bytes) (.integer 0)
+      (.integer (beforeNul bytes).length) = .ok (wireBytes (beforeNul bytes)) := by
+  simpa only [Int.natCast_zero, List.drop_zero, take_beforeNul] using
+    binaryPart_wireBytes bytes 0 (beforeNul bytes).length (by simpa using beforeNul_length_le bytes)
+
+/-- The NUL trim GridCodec emits for fixed character arrays. -/
+def nulPrefix (field : Lynx.Term) : Except Lynx.Exception Lynx.Term := do
+  let found ← Erlang.binary.«match/2» field (wireBytes [0])
+  match found with
+  | .tuple ⟨[.integer 0, _]⟩ => pure (wireBytes [])
+  | .tuple ⟨[position, _]⟩ => Erlang.erlang.«binary_part/3» field (.integer 0) position
+  | .atom "nomatch" => pure field
+  | result => .error (.error (.tuple #[.atom "case_clause", result]))
+
+theorem nulPrefix_wire (bytes : List UInt8) :
+    nulPrefix (wireBytes bytes) = .ok (wireBytes (beforeNul bytes)) := by
+  rcases beforeNul_cases bytes with ⟨whole, absent⟩ | ⟨suffix, shape, absent⟩
+  · have noMatch : Erlang.binary.«match/2» (wireBytes bytes) (wireBytes [0]) =
+        .ok (.atom "nomatch") := Erlang.binary.match_absent 0 bytes absent
+    simp [nulPrefix, noMatch, whole]
+  · have first : Erlang.binary.«match/2» (wireBytes (beforeNul bytes ++ 0 :: suffix)) (wireBytes [0]) =
+        .ok (.tuple #[.integer (beforeNul bytes).length, .integer 1]) :=
+      Erlang.binary.match_first 0 (beforeNul bytes) suffix absent
+    rw [← shape] at first
+    unfold nulPrefix
+    rw [first, Lynx.Except.ok_bind]
+    cases length : (beforeNul bytes).length with
+    | zero =>
+      have empty : beforeNul bytes = [] := List.length_eq_zero_iff.mp length
+      simp [empty]
+    | succ n =>
+      change Erlang.erlang.«binary_part/3» (wireBytes bytes) (.integer 0) (.integer (Int.ofNat (n + 1))) = _
+      rw [Int.ofNat_eq_natCast]
+      simpa only [length] using binaryPart_beforeNul bytes
+
+/-- Copying a byte-aligned binary below OTP's size limit returns the same term. -/
+theorem copy_wireBytes (bytes : List UInt8) (small : bytes.length < 2 ^ 60) :
+    Erlang.binary.«copy/1» (wireBytes bytes) = .ok (wireBytes bytes) :=
+  Erlang.binary.copy_binary bytes small
 
 end GridCodecProofs

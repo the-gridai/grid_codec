@@ -19,7 +19,7 @@ even when every runtime test passes.
 | Elixir | 1.21.0-rc.0 | CI `lynx-proofs` job, `proofs/lynx/README.md` |
 | Erlang/OTP | 29.0.1 | same |
 | Lean | 4.36.0 | `proofs/lynx/lean-toolchain` (install via `elan`) |
-| Lynx | `rparcus/lynx` `integration` `c2c62ca…` (main `897f785` + #30, #34–#38) | `proofs/lynx/mix.exs` (`ref:`) |
+| Lynx | `rparcus/lynx` `integration` `5e07604…` (main `897f785` + #30, #34–#38, `binary-copy`) | `proofs/lynx/mix.exs` (`ref:`) |
 
 The library itself still targets Elixir 1.20 (`.tool-versions`, root CI). Only
 the proof project needs the release candidate.

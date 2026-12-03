@@ -13,11 +13,12 @@ defmodule GridCodec.Lynx.MixProject do
 
   defp lynx do
     case System.get_env("LYNX_LOCAL") do
-      # Lynx main 897f785 with josevalim/lynx#30 and #34-#38 merged. Move back
-      # to josevalim/lynx once those land.
+      # Lynx main 897f785 with josevalim/lynx#30 and #34-#38 merged, plus the
+      # :binary.copy model on rparcus/lynx binary-copy. Move back to
+      # josevalim/lynx once those land.
       nil ->
         {:lynx,
-         github: "rparcus/lynx", ref: "c2c62ca78f98beb02e31f2ebeea1cf56aff768ef", only: :test}
+         github: "rparcus/lynx", ref: "5e07604526ee40fbf63437b405a4a0f6f7053a40", only: :test}
 
       path ->
         {:lynx, path: Path.expand(path), only: :test}
