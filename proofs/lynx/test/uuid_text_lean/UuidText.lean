@@ -262,4 +262,91 @@ theorem textReference (bytes : List UInt8) (index : Nat) (fits : index + 16 ≤ 
     exact ⟨text, formatted⟩
   · simp [Term.true]
 
+/-- A hexadecimal digit's character code, in either case. -/
+def IsHex (c : Nat) : Prop := (48 ≤ c ∧ c ≤ 57) ∨ (97 ≤ c ∧ c ≤ 102) ∨ (65 ≤ c ∧ c ≤ 70)
+
+/-- The value of a hexadecimal digit's character code. -/
+def unhexVal (c : Nat) : Nat := if c ≤ 57 then c - 48 else if c ≤ 70 then c - 55 else c - 87
+
+theorem hexOf (t : Term) (h : «hex?/1» t = .ok Term.true) : ∃ c : Nat, t = .integer c ∧ IsHex c := by
+  cases t <;> simp [«hex?/1», Erlang.erlang.«is_integer/1», Term.true, Term.false] at h
+  rename_i value
+  have bounds : (48 ≤ value ∧ value ≤ 57) ∨ (97 ≤ value ∧ value ≤ 102) ∨ (65 ≤ value ∧ value ≤ 70) := by
+    by_cases a : 48 ≤ value <;> by_cases b : value ≤ 57 <;> by_cases c : 97 ≤ value <;>
+      by_cases d : value ≤ 102 <;> by_cases e : 65 ≤ value <;> by_cases f : value ≤ 70 <;>
+      simp [a, b, c, d, e, f] at h <;> omega
+  obtain ⟨c, rfl⟩ := Int.eq_ofNat_of_zero_le (show 0 ≤ value by omega)
+  exact ⟨c, rfl, by unfold IsHex; omega⟩
+
+/-- An 8-bit segment reads back its byte. -/
+theorem extractByte {β : Type} (c : Nat) (small : c < 256) (rest : List Bool)
+    (found : Term → Term → β) (missing : Unit → β) :
+    extract (matchInteger (ofBits (integerBits c 8 false ++ rest)) (.integer 8) 1 false false)
+      found missing = found (.integer c) (ofBits rest) := by
+  have matched := matchInteger_prefix (integerBits c 8 false) rest
+  rw [integerBits_length, decodeInteger_integerBits, Nat.mod_eq_of_lt (by omega)] at matched
+  simp only [Int.cast_ofNat_Int] at matched
+  rw [matched, extract_some]
+
+theorem extractLastByte {β : Type} (c : Nat) (small : c < 256)
+    (found : Term → Term → β) (missing : Unit → β) :
+    extract (matchInteger (ofBits (integerBits c 8 false)) (.integer 8) 1 false false)
+      found missing = found (.integer c) (ofBits []) := by
+  simpa using extractByte c small [] found missing
+
+/-- A dash reads back as its character code. -/
+theorem extractDash {β : Type} (rest : List Bool) (found : Term → Term → β) (missing : Unit → β) :
+    extract (matchInteger (ofBits (integerBits 45 8 false ++ rest)) (.integer 8) 1 false false)
+      found missing = found (.integer 45) (ofBits rest) :=
+  extractByte 45 (by decide) rest found missing
+
+/-- The parser's inline `unhex/1` reads a hexadecimal digit's value. -/
+theorem unhexBlock (c : Nat) (hex : IsHex c) :
+    Lynx.Except.guard
+        (Lynx.Except.andAlso (Erlang.erlang.«>=/2» (.integer c) (.integer 48))
+          (Erlang.erlang.«=</2» (.integer c) (.integer 57)))
+        (fun _ => Erlang.erlang.«-/2» (.integer c) (.integer 48))
+        (fun _ =>
+          Lynx.Except.guard
+            (Lynx.Except.andAlso (Erlang.erlang.«>=/2» (.integer c) (.integer 97))
+              (Erlang.erlang.«=</2» (.integer c) (.integer 102)))
+            (fun _ => do
+              let low ← Erlang.erlang.«-/2» (.integer c) (.integer 97)
+              Erlang.erlang.«+/2» low (.integer 10))
+            (fun _ =>
+              Lynx.Except.guard
+                (Lynx.Except.andAlso (Erlang.erlang.«>=/2» (.integer c) (.integer 65))
+                  (Erlang.erlang.«=</2» (.integer c) (.integer 70)))
+                (fun _ => do
+                  let upper ← Erlang.erlang.«-/2» (.integer c) (.integer 65)
+                  Erlang.erlang.«+/2» upper (.integer 10))
+                (fun _ => Except.error (Exception.error (Term.atom "function_clause"))))) =
+      .ok (.integer (unhexVal c)) := by
+  unfold IsHex at hex
+  unfold unhexVal
+  rcases hex with ⟨a, b⟩ | ⟨a, b⟩ | ⟨a, b⟩
+  · have : c ≤ 57 := b
+    simp [this, show (48 : Int) ≤ c by omega, show (c : Int) ≤ 57 by omega]
+    omega
+  · simp [show ¬ c ≤ 57 by omega, show ¬ c ≤ 70 by omega, show (48 : Int) ≤ c by omega,
+      show ¬ (c : Int) ≤ 57 by omega, show (97 : Int) ≤ c by omega, show (c : Int) ≤ 102 by omega]
+    omega
+  · simp [show ¬ c ≤ 57 by omega, show c ≤ 70 by omega, show (48 : Int) ≤ c by omega,
+      show ¬ (c : Int) ≤ 57 by omega, show ¬ (97 : Int) ≤ c by omega, show (65 : Int) ≤ c by omega,
+      show (c : Int) ≤ 70 by omega]
+    omega
+
+theorem valueEq (c : Nat) (hex : IsHex c) : «value/1» (.integer c) = .ok (.integer (unhexVal c)) := by
+  unfold IsHex at hex
+  unfold unhexVal
+  rcases hex with ⟨a, b⟩ | ⟨a, b⟩ | ⟨a, b⟩
+  · simp [«value/1», b, show (48 : Int) ≤ c by omega, show (c : Int) ≤ 57 by omega]
+    omega
+  · simp [«value/1», show ¬ c ≤ 57 by omega, show ¬ c ≤ 70 by omega, show (48 : Int) ≤ c by omega,
+      show ¬ (c : Int) ≤ 57 by omega, show (97 : Int) ≤ c by omega, show (c : Int) ≤ 102 by omega]
+    omega
+  · simp [«value/1», show ¬ c ≤ 57 by omega, show c ≤ 70 by omega, show (48 : Int) ≤ c by omega,
+      show ¬ (c : Int) ≤ 57 by omega, show ¬ (97 : Int) ≤ c by omega]
+    omega
+
 end GridCodecProofs.UuidText

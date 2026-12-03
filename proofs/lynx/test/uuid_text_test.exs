@@ -34,6 +34,15 @@ defmodule GridCodec.Lynx.UuidTextTest do
   def digit(n) when n < 10, do: ?0 + n
   def digit(n), do: ?a + (n - 10)
 
+  # The value of a hexadecimal digit in either case.
+  def value(c) when c >= ?0 and c <= ?9, do: c - ?0
+  def value(c) when c >= ?a and c <= ?f, do: c - ?a + 10
+  def value(c), do: c - ?A + 10
+
+  def hex?(c),
+    do:
+      is_integer(c) and ((c >= ?0 and c <= ?9) or (c >= ?a and c <= ?f) or (c >= ?A and c <= ?F))
+
   def nibble?(n), do: is_integer(n) and n >= 0 and n < 16
 
   test "the formatter agrees with the reference on the BEAM" do
@@ -45,6 +54,17 @@ defmodule GridCodec.Lynx.UuidTextTest do
 
   defp dashed(<<a::binary-8, b::binary-4, c::binary-4, d::binary-4, e::binary-12>>),
     do: Enum.join([a, b, c, d, e], "-")
+
+  test "the parsers agree with the reference on the BEAM" do
+    for bytes <- [<<0::128>>, <<-1::128>>, :crypto.strong_rand_bytes(16)],
+        text <- [UUIDString.format_uuid(bytes), String.upcase(UUIDString.format_uuid(bytes))] do
+      digits = String.replace(text, "-", "")
+      expected = for <<c <- digits>>, into: <<>>, do: <<value(c)::4>>
+      assert expected == bytes
+      assert UUIDString.parse_uuid_string!(text) == expected
+      assert UUIDString.parse_uuid_nodash!(digits) == expected
+    end
+  end
 
   test "the getters agree with the references on the BEAM" do
     uuid =
@@ -207,5 +227,271 @@ defmodule GridCodec.Lynx.UuidTextTest do
         GridCodecProofs.UuidText.textValue bytes index endian fits,
         GridCodecProofs.UuidText.textGet bytes index fits, reference, Erlang.erlang.«=:=/2_self»]
       """
+
+    law dashed_parsing_reads_each_hex_digit_as_a_nibble(
+          c1,
+          c2,
+          c3,
+          c4,
+          c5,
+          c6,
+          c7,
+          c8,
+          c9,
+          c10,
+          c11,
+          c12,
+          c13,
+          c14,
+          c15,
+          c16,
+          c17,
+          c18,
+          c19,
+          c20,
+          c21,
+          c22,
+          c23,
+          c24,
+          c25,
+          c26,
+          c27,
+          c28,
+          c29,
+          c30,
+          c31,
+          c32
+        ),
+        requires:
+          hex?(c1) and hex?(c2) and hex?(c3) and hex?(c4) and hex?(c5) and hex?(c6) and hex?(c7) and
+            hex?(c8) and hex?(c9) and hex?(c10) and hex?(c11) and hex?(c12) and hex?(c13) and
+            hex?(c14) and hex?(c15) and hex?(c16) and hex?(c17) and hex?(c18) and hex?(c19) and
+            hex?(c20) and hex?(c21) and hex?(c22) and hex?(c23) and hex?(c24) and hex?(c25) and
+            hex?(c26) and hex?(c27) and hex?(c28) and hex?(c29) and hex?(c30) and hex?(c31) and
+            hex?(c32),
+        expects:
+          UUIDString.parse_uuid_string!(
+            <<c1, c2, c3, c4, c5, c6, c7, c8, ?-, c9, c10, c11, c12, ?-, c13, c14, c15, c16, ?-,
+              c17, c18, c19, c20, ?-, c21, c22, c23, c24, c25, c26, c27, c28, c29, c30, c31, c32>>
+          ) ===
+            <<value(c1)::4, value(c2)::4, value(c3)::4, value(c4)::4, value(c5)::4, value(c6)::4,
+              value(c7)::4, value(c8)::4, value(c9)::4, value(c10)::4, value(c11)::4,
+              value(c12)::4, value(c13)::4, value(c14)::4, value(c15)::4, value(c16)::4,
+              value(c17)::4, value(c18)::4, value(c19)::4, value(c20)::4, value(c21)::4,
+              value(c22)::4, value(c23)::4, value(c24)::4, value(c25)::4, value(c26)::4,
+              value(c27)::4, value(c28)::4, value(c29)::4, value(c30)::4, value(c31)::4,
+              value(c32)::4>>,
+        proof: ~LEAN"""
+        simp only [«dashed_parsing_reads_each_hex_digit_as_a_nibble:requires/32»,
+          Lynx.Term.true, Lynx.Except.andAlso_eq_true] at requires
+        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩, h14⟩, h15⟩, h16⟩, h17⟩, h18⟩, h19⟩, h20⟩, h21⟩, h22⟩, h23⟩, h24⟩, h25⟩, h26⟩, h27⟩, h28⟩, h29⟩, h30⟩, h31⟩, h32⟩ := requires
+        obtain ⟨c1, rfl, x1⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h1)
+        obtain ⟨c2, rfl, x2⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h2)
+        obtain ⟨c3, rfl, x3⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h3)
+        obtain ⟨c4, rfl, x4⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h4)
+        obtain ⟨c5, rfl, x5⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h5)
+        obtain ⟨c6, rfl, x6⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h6)
+        obtain ⟨c7, rfl, x7⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h7)
+        obtain ⟨c8, rfl, x8⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h8)
+        obtain ⟨c9, rfl, x9⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h9)
+        obtain ⟨c10, rfl, x10⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h10)
+        obtain ⟨c11, rfl, x11⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h11)
+        obtain ⟨c12, rfl, x12⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h12)
+        obtain ⟨c13, rfl, x13⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h13)
+        obtain ⟨c14, rfl, x14⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h14)
+        obtain ⟨c15, rfl, x15⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h15)
+        obtain ⟨c16, rfl, x16⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h16)
+        obtain ⟨c17, rfl, x17⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h17)
+        obtain ⟨c18, rfl, x18⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h18)
+        obtain ⟨c19, rfl, x19⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h19)
+        obtain ⟨c20, rfl, x20⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h20)
+        obtain ⟨c21, rfl, x21⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h21)
+        obtain ⟨c22, rfl, x22⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h22)
+        obtain ⟨c23, rfl, x23⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h23)
+        obtain ⟨c24, rfl, x24⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h24)
+        obtain ⟨c25, rfl, x25⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h25)
+        obtain ⟨c26, rfl, x26⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h26)
+        obtain ⟨c27, rfl, x27⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h27)
+        obtain ⟨c28, rfl, x28⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h28)
+        obtain ⟨c29, rfl, x29⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h29)
+        obtain ⟨c30, rfl, x30⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h30)
+        obtain ⟨c31, rfl, x31⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h31)
+        obtain ⟨c32, rfl, x32⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h32)
+        clear h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 h27 h28 h29 h30 h31 h32
+        have b1 : c1 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x1; omega
+        have b2 : c2 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x2; omega
+        have b3 : c3 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x3; omega
+        have b4 : c4 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x4; omega
+        have b5 : c5 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x5; omega
+        have b6 : c6 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x6; omega
+        have b7 : c7 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x7; omega
+        have b8 : c8 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x8; omega
+        have b9 : c9 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x9; omega
+        have b10 : c10 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x10; omega
+        have b11 : c11 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x11; omega
+        have b12 : c12 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x12; omega
+        have b13 : c13 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x13; omega
+        have b14 : c14 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x14; omega
+        have b15 : c15 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x15; omega
+        have b16 : c16 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x16; omega
+        have b17 : c17 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x17; omega
+        have b18 : c18 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x18; omega
+        have b19 : c19 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x19; omega
+        have b20 : c20 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x20; omega
+        have b21 : c21 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x21; omega
+        have b22 : c22 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x22; omega
+        have b23 : c23 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x23; omega
+        have b24 : c24 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x24; omega
+        have b25 : c25 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x25; omega
+        have b26 : c26 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x26; omega
+        have b27 : c27 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x27; omega
+        have b28 : c28 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x28; omega
+        have b29 : c29 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x29; omega
+        have b30 : c30 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x30; omega
+        have b31 : c31 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x31; omega
+        have b32 : c32 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x32; omega
+        simp only [«dashed_parsing_reads_each_hex_digit_as_a_nibble:ensures/32»,
+          GridCodecProofs.UuidText.segment8, GridCodecProofs.UuidText.bind_ok,
+          Lynx.Term.Bitstring.append_bits, Lynx.Except.ok_bind]
+        simp only [Elixir.GridCodec.Types.UUIDString.«parse_uuid_string!/1»,
+          GridCodecProofs.UuidText.extractByte _ b1, GridCodecProofs.UuidText.extractByte _ b2, GridCodecProofs.UuidText.extractByte _ b3, GridCodecProofs.UuidText.extractByte _ b4, GridCodecProofs.UuidText.extractByte _ b5, GridCodecProofs.UuidText.extractByte _ b6, GridCodecProofs.UuidText.extractByte _ b7, GridCodecProofs.UuidText.extractByte _ b8, GridCodecProofs.UuidText.extractDash, GridCodecProofs.UuidText.extractByte _ b9, GridCodecProofs.UuidText.extractByte _ b10, GridCodecProofs.UuidText.extractByte _ b11, GridCodecProofs.UuidText.extractByte _ b12, GridCodecProofs.UuidText.extractDash, GridCodecProofs.UuidText.extractByte _ b13, GridCodecProofs.UuidText.extractByte _ b14, GridCodecProofs.UuidText.extractByte _ b15, GridCodecProofs.UuidText.extractByte _ b16, GridCodecProofs.UuidText.extractDash, GridCodecProofs.UuidText.extractByte _ b17, GridCodecProofs.UuidText.extractByte _ b18, GridCodecProofs.UuidText.extractByte _ b19, GridCodecProofs.UuidText.extractByte _ b20, GridCodecProofs.UuidText.extractDash, GridCodecProofs.UuidText.extractByte _ b21, GridCodecProofs.UuidText.extractByte _ b22, GridCodecProofs.UuidText.extractByte _ b23, GridCodecProofs.UuidText.extractByte _ b24, GridCodecProofs.UuidText.extractByte _ b25, GridCodecProofs.UuidText.extractByte _ b26, GridCodecProofs.UuidText.extractByte _ b27, GridCodecProofs.UuidText.extractByte _ b28, GridCodecProofs.UuidText.extractByte _ b29, GridCodecProofs.UuidText.extractByte _ b30, GridCodecProofs.UuidText.extractByte _ b31, GridCodecProofs.UuidText.extractLastByte _ b32, GridCodecProofs.UuidText.endOfBits]
+        simp only [GridCodecProofs.UuidText.unhexBlock _ x1, GridCodecProofs.UuidText.unhexBlock _ x2, GridCodecProofs.UuidText.unhexBlock _ x3, GridCodecProofs.UuidText.unhexBlock _ x4, GridCodecProofs.UuidText.unhexBlock _ x5, GridCodecProofs.UuidText.unhexBlock _ x6, GridCodecProofs.UuidText.unhexBlock _ x7, GridCodecProofs.UuidText.unhexBlock _ x8, GridCodecProofs.UuidText.unhexBlock _ x9, GridCodecProofs.UuidText.unhexBlock _ x10, GridCodecProofs.UuidText.unhexBlock _ x11, GridCodecProofs.UuidText.unhexBlock _ x12, GridCodecProofs.UuidText.unhexBlock _ x13, GridCodecProofs.UuidText.unhexBlock _ x14, GridCodecProofs.UuidText.unhexBlock _ x15, GridCodecProofs.UuidText.unhexBlock _ x16, GridCodecProofs.UuidText.unhexBlock _ x17, GridCodecProofs.UuidText.unhexBlock _ x18, GridCodecProofs.UuidText.unhexBlock _ x19, GridCodecProofs.UuidText.unhexBlock _ x20, GridCodecProofs.UuidText.unhexBlock _ x21, GridCodecProofs.UuidText.unhexBlock _ x22, GridCodecProofs.UuidText.unhexBlock _ x23, GridCodecProofs.UuidText.unhexBlock _ x24, GridCodecProofs.UuidText.unhexBlock _ x25, GridCodecProofs.UuidText.unhexBlock _ x26, GridCodecProofs.UuidText.unhexBlock _ x27, GridCodecProofs.UuidText.unhexBlock _ x28, GridCodecProofs.UuidText.unhexBlock _ x29, GridCodecProofs.UuidText.unhexBlock _ x30, GridCodecProofs.UuidText.unhexBlock _ x31, GridCodecProofs.UuidText.unhexBlock _ x32,
+          GridCodecProofs.UuidText.valueEq _ x1, GridCodecProofs.UuidText.valueEq _ x2, GridCodecProofs.UuidText.valueEq _ x3, GridCodecProofs.UuidText.valueEq _ x4, GridCodecProofs.UuidText.valueEq _ x5, GridCodecProofs.UuidText.valueEq _ x6, GridCodecProofs.UuidText.valueEq _ x7, GridCodecProofs.UuidText.valueEq _ x8, GridCodecProofs.UuidText.valueEq _ x9, GridCodecProofs.UuidText.valueEq _ x10, GridCodecProofs.UuidText.valueEq _ x11, GridCodecProofs.UuidText.valueEq _ x12, GridCodecProofs.UuidText.valueEq _ x13, GridCodecProofs.UuidText.valueEq _ x14, GridCodecProofs.UuidText.valueEq _ x15, GridCodecProofs.UuidText.valueEq _ x16, GridCodecProofs.UuidText.valueEq _ x17, GridCodecProofs.UuidText.valueEq _ x18, GridCodecProofs.UuidText.valueEq _ x19, GridCodecProofs.UuidText.valueEq _ x20, GridCodecProofs.UuidText.valueEq _ x21, GridCodecProofs.UuidText.valueEq _ x22, GridCodecProofs.UuidText.valueEq _ x23, GridCodecProofs.UuidText.valueEq _ x24, GridCodecProofs.UuidText.valueEq _ x25, GridCodecProofs.UuidText.valueEq _ x26, GridCodecProofs.UuidText.valueEq _ x27, GridCodecProofs.UuidText.valueEq _ x28, GridCodecProofs.UuidText.valueEq _ x29, GridCodecProofs.UuidText.valueEq _ x30, GridCodecProofs.UuidText.valueEq _ x31, GridCodecProofs.UuidText.valueEq _ x32,
+          GridCodecProofs.UuidText.segment4, GridCodecProofs.UuidText.bind_ok, Lynx.Term.Bitstring.append_bits, Lynx.Except.ok_bind]
+        exact Erlang.erlang.«=:=/2_self» _
+        """
+
+    law undashed_parsing_reads_each_hex_digit_as_a_nibble(
+          c1,
+          c2,
+          c3,
+          c4,
+          c5,
+          c6,
+          c7,
+          c8,
+          c9,
+          c10,
+          c11,
+          c12,
+          c13,
+          c14,
+          c15,
+          c16,
+          c17,
+          c18,
+          c19,
+          c20,
+          c21,
+          c22,
+          c23,
+          c24,
+          c25,
+          c26,
+          c27,
+          c28,
+          c29,
+          c30,
+          c31,
+          c32
+        ),
+        requires:
+          hex?(c1) and hex?(c2) and hex?(c3) and hex?(c4) and hex?(c5) and hex?(c6) and hex?(c7) and
+            hex?(c8) and hex?(c9) and hex?(c10) and hex?(c11) and hex?(c12) and hex?(c13) and
+            hex?(c14) and hex?(c15) and hex?(c16) and hex?(c17) and hex?(c18) and hex?(c19) and
+            hex?(c20) and hex?(c21) and hex?(c22) and hex?(c23) and hex?(c24) and hex?(c25) and
+            hex?(c26) and hex?(c27) and hex?(c28) and hex?(c29) and hex?(c30) and hex?(c31) and
+            hex?(c32),
+        expects:
+          UUIDString.parse_uuid_nodash!(
+            <<c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17, c18,
+              c19, c20, c21, c22, c23, c24, c25, c26, c27, c28, c29, c30, c31, c32>>
+          ) ===
+            <<value(c1)::4, value(c2)::4, value(c3)::4, value(c4)::4, value(c5)::4, value(c6)::4,
+              value(c7)::4, value(c8)::4, value(c9)::4, value(c10)::4, value(c11)::4,
+              value(c12)::4, value(c13)::4, value(c14)::4, value(c15)::4, value(c16)::4,
+              value(c17)::4, value(c18)::4, value(c19)::4, value(c20)::4, value(c21)::4,
+              value(c22)::4, value(c23)::4, value(c24)::4, value(c25)::4, value(c26)::4,
+              value(c27)::4, value(c28)::4, value(c29)::4, value(c30)::4, value(c31)::4,
+              value(c32)::4>>,
+        proof: ~LEAN"""
+        simp only [«undashed_parsing_reads_each_hex_digit_as_a_nibble:requires/32»,
+          Lynx.Term.true, Lynx.Except.andAlso_eq_true] at requires
+        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩, h14⟩, h15⟩, h16⟩, h17⟩, h18⟩, h19⟩, h20⟩, h21⟩, h22⟩, h23⟩, h24⟩, h25⟩, h26⟩, h27⟩, h28⟩, h29⟩, h30⟩, h31⟩, h32⟩ := requires
+        obtain ⟨c1, rfl, x1⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h1)
+        obtain ⟨c2, rfl, x2⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h2)
+        obtain ⟨c3, rfl, x3⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h3)
+        obtain ⟨c4, rfl, x4⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h4)
+        obtain ⟨c5, rfl, x5⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h5)
+        obtain ⟨c6, rfl, x6⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h6)
+        obtain ⟨c7, rfl, x7⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h7)
+        obtain ⟨c8, rfl, x8⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h8)
+        obtain ⟨c9, rfl, x9⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h9)
+        obtain ⟨c10, rfl, x10⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h10)
+        obtain ⟨c11, rfl, x11⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h11)
+        obtain ⟨c12, rfl, x12⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h12)
+        obtain ⟨c13, rfl, x13⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h13)
+        obtain ⟨c14, rfl, x14⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h14)
+        obtain ⟨c15, rfl, x15⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h15)
+        obtain ⟨c16, rfl, x16⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h16)
+        obtain ⟨c17, rfl, x17⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h17)
+        obtain ⟨c18, rfl, x18⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h18)
+        obtain ⟨c19, rfl, x19⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h19)
+        obtain ⟨c20, rfl, x20⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h20)
+        obtain ⟨c21, rfl, x21⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h21)
+        obtain ⟨c22, rfl, x22⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h22)
+        obtain ⟨c23, rfl, x23⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h23)
+        obtain ⟨c24, rfl, x24⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h24)
+        obtain ⟨c25, rfl, x25⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h25)
+        obtain ⟨c26, rfl, x26⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h26)
+        obtain ⟨c27, rfl, x27⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h27)
+        obtain ⟨c28, rfl, x28⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h28)
+        obtain ⟨c29, rfl, x29⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h29)
+        obtain ⟨c30, rfl, x30⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h30)
+        obtain ⟨c31, rfl, x31⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h31)
+        obtain ⟨c32, rfl, x32⟩ := GridCodecProofs.UuidText.hexOf _ (by simpa [Lynx.Term.true] using h32)
+        clear h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 h27 h28 h29 h30 h31 h32
+        have b1 : c1 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x1; omega
+        have b2 : c2 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x2; omega
+        have b3 : c3 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x3; omega
+        have b4 : c4 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x4; omega
+        have b5 : c5 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x5; omega
+        have b6 : c6 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x6; omega
+        have b7 : c7 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x7; omega
+        have b8 : c8 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x8; omega
+        have b9 : c9 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x9; omega
+        have b10 : c10 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x10; omega
+        have b11 : c11 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x11; omega
+        have b12 : c12 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x12; omega
+        have b13 : c13 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x13; omega
+        have b14 : c14 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x14; omega
+        have b15 : c15 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x15; omega
+        have b16 : c16 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x16; omega
+        have b17 : c17 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x17; omega
+        have b18 : c18 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x18; omega
+        have b19 : c19 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x19; omega
+        have b20 : c20 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x20; omega
+        have b21 : c21 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x21; omega
+        have b22 : c22 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x22; omega
+        have b23 : c23 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x23; omega
+        have b24 : c24 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x24; omega
+        have b25 : c25 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x25; omega
+        have b26 : c26 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x26; omega
+        have b27 : c27 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x27; omega
+        have b28 : c28 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x28; omega
+        have b29 : c29 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x29; omega
+        have b30 : c30 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x30; omega
+        have b31 : c31 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x31; omega
+        have b32 : c32 < 256 := by unfold GridCodecProofs.UuidText.IsHex at x32; omega
+        simp only [«undashed_parsing_reads_each_hex_digit_as_a_nibble:ensures/32»,
+          GridCodecProofs.UuidText.segment8, GridCodecProofs.UuidText.bind_ok,
+          Lynx.Term.Bitstring.append_bits, Lynx.Except.ok_bind]
+        simp only [Elixir.GridCodec.Types.UUIDString.«parse_uuid_nodash!/1»,
+          GridCodecProofs.UuidText.extractByte _ b1, GridCodecProofs.UuidText.extractByte _ b2, GridCodecProofs.UuidText.extractByte _ b3, GridCodecProofs.UuidText.extractByte _ b4, GridCodecProofs.UuidText.extractByte _ b5, GridCodecProofs.UuidText.extractByte _ b6, GridCodecProofs.UuidText.extractByte _ b7, GridCodecProofs.UuidText.extractByte _ b8, GridCodecProofs.UuidText.extractByte _ b9, GridCodecProofs.UuidText.extractByte _ b10, GridCodecProofs.UuidText.extractByte _ b11, GridCodecProofs.UuidText.extractByte _ b12, GridCodecProofs.UuidText.extractByte _ b13, GridCodecProofs.UuidText.extractByte _ b14, GridCodecProofs.UuidText.extractByte _ b15, GridCodecProofs.UuidText.extractByte _ b16, GridCodecProofs.UuidText.extractByte _ b17, GridCodecProofs.UuidText.extractByte _ b18, GridCodecProofs.UuidText.extractByte _ b19, GridCodecProofs.UuidText.extractByte _ b20, GridCodecProofs.UuidText.extractByte _ b21, GridCodecProofs.UuidText.extractByte _ b22, GridCodecProofs.UuidText.extractByte _ b23, GridCodecProofs.UuidText.extractByte _ b24, GridCodecProofs.UuidText.extractByte _ b25, GridCodecProofs.UuidText.extractByte _ b26, GridCodecProofs.UuidText.extractByte _ b27, GridCodecProofs.UuidText.extractByte _ b28, GridCodecProofs.UuidText.extractByte _ b29, GridCodecProofs.UuidText.extractByte _ b30, GridCodecProofs.UuidText.extractByte _ b31, GridCodecProofs.UuidText.extractLastByte _ b32, GridCodecProofs.UuidText.endOfBits]
+        simp only [GridCodecProofs.UuidText.unhexBlock _ x1, GridCodecProofs.UuidText.unhexBlock _ x2, GridCodecProofs.UuidText.unhexBlock _ x3, GridCodecProofs.UuidText.unhexBlock _ x4, GridCodecProofs.UuidText.unhexBlock _ x5, GridCodecProofs.UuidText.unhexBlock _ x6, GridCodecProofs.UuidText.unhexBlock _ x7, GridCodecProofs.UuidText.unhexBlock _ x8, GridCodecProofs.UuidText.unhexBlock _ x9, GridCodecProofs.UuidText.unhexBlock _ x10, GridCodecProofs.UuidText.unhexBlock _ x11, GridCodecProofs.UuidText.unhexBlock _ x12, GridCodecProofs.UuidText.unhexBlock _ x13, GridCodecProofs.UuidText.unhexBlock _ x14, GridCodecProofs.UuidText.unhexBlock _ x15, GridCodecProofs.UuidText.unhexBlock _ x16, GridCodecProofs.UuidText.unhexBlock _ x17, GridCodecProofs.UuidText.unhexBlock _ x18, GridCodecProofs.UuidText.unhexBlock _ x19, GridCodecProofs.UuidText.unhexBlock _ x20, GridCodecProofs.UuidText.unhexBlock _ x21, GridCodecProofs.UuidText.unhexBlock _ x22, GridCodecProofs.UuidText.unhexBlock _ x23, GridCodecProofs.UuidText.unhexBlock _ x24, GridCodecProofs.UuidText.unhexBlock _ x25, GridCodecProofs.UuidText.unhexBlock _ x26, GridCodecProofs.UuidText.unhexBlock _ x27, GridCodecProofs.UuidText.unhexBlock _ x28, GridCodecProofs.UuidText.unhexBlock _ x29, GridCodecProofs.UuidText.unhexBlock _ x30, GridCodecProofs.UuidText.unhexBlock _ x31, GridCodecProofs.UuidText.unhexBlock _ x32,
+          GridCodecProofs.UuidText.valueEq _ x1, GridCodecProofs.UuidText.valueEq _ x2, GridCodecProofs.UuidText.valueEq _ x3, GridCodecProofs.UuidText.valueEq _ x4, GridCodecProofs.UuidText.valueEq _ x5, GridCodecProofs.UuidText.valueEq _ x6, GridCodecProofs.UuidText.valueEq _ x7, GridCodecProofs.UuidText.valueEq _ x8, GridCodecProofs.UuidText.valueEq _ x9, GridCodecProofs.UuidText.valueEq _ x10, GridCodecProofs.UuidText.valueEq _ x11, GridCodecProofs.UuidText.valueEq _ x12, GridCodecProofs.UuidText.valueEq _ x13, GridCodecProofs.UuidText.valueEq _ x14, GridCodecProofs.UuidText.valueEq _ x15, GridCodecProofs.UuidText.valueEq _ x16, GridCodecProofs.UuidText.valueEq _ x17, GridCodecProofs.UuidText.valueEq _ x18, GridCodecProofs.UuidText.valueEq _ x19, GridCodecProofs.UuidText.valueEq _ x20, GridCodecProofs.UuidText.valueEq _ x21, GridCodecProofs.UuidText.valueEq _ x22, GridCodecProofs.UuidText.valueEq _ x23, GridCodecProofs.UuidText.valueEq _ x24, GridCodecProofs.UuidText.valueEq _ x25, GridCodecProofs.UuidText.valueEq _ x26, GridCodecProofs.UuidText.valueEq _ x27, GridCodecProofs.UuidText.valueEq _ x28, GridCodecProofs.UuidText.valueEq _ x29, GridCodecProofs.UuidText.valueEq _ x30, GridCodecProofs.UuidText.valueEq _ x31, GridCodecProofs.UuidText.valueEq _ x32,
+          GridCodecProofs.UuidText.segment4, GridCodecProofs.UuidText.bind_ok, Lynx.Term.Bitstring.append_bits, Lynx.Except.ok_bind]
+        exact Erlang.erlang.«=:=/2_self» _
+        """
   end
 end
