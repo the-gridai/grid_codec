@@ -19,7 +19,7 @@ even when every runtime test passes.
 | Elixir | 1.21.0-rc.0 | CI `lynx-proofs` job, `proofs/lynx/README.md` |
 | Erlang/OTP | 29.0.1 | same |
 | Lean | 4.36.0 | `proofs/lynx/lean-toolchain` (install via `elan`) |
-| Lynx | `rparcus/lynx` `integration` `5e07604…` (main `897f785` + #30, #34–#38, `binary-copy`) | `proofs/lynx/mix.exs` (`ref:`) |
+| Lynx | `rparcus/lynx` `integration` `ef6fd33…` (main `897f785` + #30, #34–#39) | `proofs/lynx/mix.exs` (`ref:`) |
 
 The library itself still targets Elixir 1.20 (`.tool-versions`, root CI). Only
 the proof project needs the release candidate.
@@ -93,6 +93,27 @@ Start a new proof by copying the closest existing group:
 
 Use `cutoff &Mod.fun/arity` to stop translation at functions whose behavior the
 law does not depend on (`Exception.message/1`, `String.Chars.to_string/1`).
+
+### Skip limits no real program can reach
+
+Some OTP behavior needs a term that cannot exist: a binary of 2^60 bytes, a
+list near 2^64 elements. Do not spend proof effort, `requires:` bounds or PR
+text on it.
+
+- **Reachable means cheap to trigger.** Keep a limit when a small argument
+  triggers it: a count of 2^64 passed to `:binary.copy/2`, a 256-character
+  atom, a sleep of 2^63 ms. Drop it when only a huge term reaches it.
+- **Lynx BIF models:** leave unreachable limits out of the model, as Lynx's
+  binary construction and `iolist_to_binary/1` already ignore the maximum
+  binary size. Say so in one docstring line. Do not add a hypothesis to the
+  public lemma for it.
+- **Laws:** do not add `byte_size(x) < 2 ** 60` style bounds. If an existing
+  model forces one, prefer fixing the model over carrying the bound.
+- **Upstream bugs in unreachable territory** (for example the off-by-one in
+  OTP's `binary:copy` size check) get at most one line in notes. They need no
+  OTP PR and no mention in a Lynx PR.
+- **Rule of thumb:** if the only witness needs more memory than any machine
+  has, stop after one sentence and move on.
 
 ## Changing Library Code Without Breaking Proofs
 

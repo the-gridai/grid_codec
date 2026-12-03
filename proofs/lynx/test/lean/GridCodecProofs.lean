@@ -367,9 +367,9 @@ theorem nulPrefix_wire (bytes : List UInt8) :
       rw [Int.ofNat_eq_natCast]
       simpa only [length] using binaryPart_beforeNul bytes
 
-/-- Copying a byte-aligned binary below OTP's size limit returns the same term. -/
-theorem copy_wireBytes (bytes : List UInt8) (small : bytes.length < 2 ^ 60) :
+/-- Copying a byte-aligned binary returns the same term. -/
+theorem copy_wireBytes (bytes : List UInt8) :
     Erlang.binary.«copy/1» (wireBytes bytes) = .ok (wireBytes bytes) :=
-  Erlang.binary.copy_binary bytes small
+  Erlang.binary.copy_binary bytes
 
 end GridCodecProofs
