@@ -314,4 +314,28 @@ defmodule GridCodec.TranscoderTest do
       assert error.details.name == :source_order
     end
   end
+
+  describe "module load order (issue #37)" do
+    test "a transcoder compiled before its source and target uses both" do
+      {:ok, wire} =
+        GridCodec.LoadOrder.Source.encode(%GridCodec.LoadOrder.Source{lower: 1, upper: 2})
+
+      assert GridCodec.LoadOrder.Transcoder.transcode(wire) ==
+               {:ok, {:validated, %{lower: 1, upper: 2}}}
+    end
+
+    test "source validation runs even when the source module is not loaded" do
+      {:ok, wire} =
+        GridCodec.LoadOrder.Source.encode(%GridCodec.LoadOrder.Source{lower: 1, upper: 2})
+
+      <<header::binary-size(8), _::binary>> = wire
+      unordered = header <> <<3, 2>>
+
+      :code.purge(GridCodec.LoadOrder.Source)
+      :code.delete(GridCodec.LoadOrder.Source)
+      :code.purge(GridCodec.LoadOrder.Source)
+
+      assert {:error, _} = GridCodec.LoadOrder.Transcoder.transcode(unordered, validate: :source)
+    end
+  end
 end

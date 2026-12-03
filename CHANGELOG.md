@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Transcoder module load order** — `use GridCodec.Transcoder` compiles its
+  source and target before inspecting them, and decides at compile time whether
+  to call `source.validate_binary/1`. A transcoder compiled before its source
+  no longer fails with a missing `__match_meta__/0` error. One compiled before
+  its target no longer skips `target.new_binary/1` under `validate: :target`
+  or `:both`. Source validation no longer passes invalid input when the source
+  module has not been loaded yet (#37).
 - **Bitset padding for absent fields** — bitsets now report `null_value/0` as
   `0`, the empty set that `nil` already encodes to. A bitset field appended in
   a later version, or appended to a group entry, previously read every
