@@ -5,6 +5,28 @@ defmodule GridCodec.GroupTest do
   alias GridCodec.Generators
   alias GridCodec.Group
 
+  defmodule ByteGroup do
+    use GridCodec.Struct, doc_examples: false
+
+    defcodec do
+      group :entries, of: :u8
+    end
+  end
+
+  defmodule WideEntryBytes do
+    use GridCodec.Types.CharArray, length: 65_536
+  end
+
+  defmodule WideInlineGroup do
+    use GridCodec.Struct, doc_examples: false
+
+    defcodec do
+      group :entries do
+        field :bytes, WideEntryBytes
+      end
+    end
+  end
+
   def encode_entry(%{price: price, qty: qty}) do
     <<price::little-64, qty::little-32>>
   end
@@ -13,11 +35,110 @@ defmodule GridCodec.GroupTest do
     {:ok, %{price: price, qty: qty}}
   end
 
+  defp waiting_group(owner, ready) do
+    {:ok, group} =
+      Group.parse(<<1::little-16, 1::little-16, 7>>, fn <<value>> ->
+        send(owner, {ready, :first, self()})
+
+        receive do
+          ^ready -> {:ok, %{value: value}}
+        after
+          5_000 -> exit(:test_timeout)
+        end
+      end)
+
+    group
+  end
+
+  describe "to_lists_parallel/2" do
+    test "keeps input order when the second worker finishes first" do
+      owner = self()
+      ready = make_ref()
+      first = waiting_group(owner, ready)
+
+      {:ok, second} =
+        Group.parse(<<1::little-16, 1::little-16, 8>>, fn <<value>> ->
+          send(owner, {ready, :second, self()})
+          {:ok, %{value: value}}
+        end)
+
+      task = Task.async(fn -> Group.to_lists_parallel([first, second], threshold: 0) end)
+
+      assert_receive {^ready, :first, first_worker}, 1_000
+      assert_receive {^ready, :second, second_worker}, 1_000
+      monitor = Process.monitor(second_worker)
+      assert_receive {:DOWN, ^monitor, :process, ^second_worker, _reason}, 1_000
+      send(first_worker, ready)
+
+      assert Task.await(task, 1_000) == [[%{value: 7}], [%{value: 8}]]
+    end
+
+    test "propagates a later decoder's failure while handling late replies" do
+      owner = self()
+      ready = make_ref()
+      first = waiting_group(owner, ready)
+
+      {:ok, second} =
+        Group.parse(<<1::little-16, 1::little-16, 8>>, fn _ -> {:error, :bad_entry} end)
+
+      task =
+        Task.async(fn ->
+          send(self(), {ready, :unrelated})
+
+          try do
+            Group.to_lists_parallel([first, second], threshold: 0)
+          rescue
+            error in MatchError -> send(owner, {ready, error.term, __STACKTRACE__})
+          end
+
+          receive do
+            ^ready -> Process.info(self(), :messages)
+          end
+        end)
+
+      assert_receive {^ready, :first, first_worker}, 1_000
+      assert_receive {^ready, {:error, :bad_entry}, stacktrace}, 1_000
+      assert {Group, :decode_all_sequential, 4, _location} = hd(stacktrace)
+
+      monitor = Process.monitor(first_worker)
+      send(first_worker, ready)
+      assert_receive {:DOWN, ^monitor, :process, ^first_worker, :normal}, 1_000
+      send(task.pid, ready)
+
+      assert Task.await(task, 1_000) == {:messages, [{ready, :unrelated}]}
+    end
+
+    test "propagates a worker exit without a reply" do
+      ready = make_ref()
+      group = waiting_group(self(), ready)
+      task = Task.async(fn -> catch_exit(Group.to_lists_parallel([group], threshold: 0)) end)
+
+      assert_receive {^ready, :first, worker}, 1_000
+      Process.exit(worker, :kill)
+      assert Task.await(task, 1_000) == :killed
+    end
+  end
+
   describe "encode/2" do
     test "encodes empty list" do
       binary = Group.encode([], &encode_entry/1)
       # Header: blockLength (u16), numInGroup (u16) - both 0
       assert binary == <<0::little-16, 0::little-16>>
+    end
+
+    test "rejects zero-width entries while preserving the empty representation" do
+      encode_empty = fn _ -> <<>> end
+
+      assert Group.encode([], encode_empty) == <<0, 0, 0, 0>>
+      assert Group.encode_fast([], encode_empty, 0) == <<0, 0, 0, 0>>
+
+      assert_raise ArgumentError, ~r/positive entry size/, fn ->
+        Group.encode([:empty], encode_empty)
+      end
+
+      assert_raise ArgumentError, ~r/positive entry size/, fn ->
+        Group.encode_fast([:empty], encode_empty, 0)
+      end
     end
 
     test "encodes single entry" do
@@ -58,6 +179,54 @@ defmodule GridCodec.GroupTest do
           end)
         end)
       end
+    end
+  end
+
+  describe "fixed group header bounds" do
+    test "fast and generated encoders reject counts that exceed u16" do
+      entries = List.duplicate(1, Group.max_entries())
+      too_many = [1 | entries]
+      encode_byte = fn byte -> <<byte>> end
+
+      assert <<1::little-16, 65_535::little-16, body::binary>> =
+               Group.encode_fast(entries, encode_byte, 1)
+
+      assert byte_size(body) == length(entries)
+
+      assert {:ok, <<1::little-16, 65_535::little-16, ^body::binary>>} =
+               ByteGroup.encode(%ByteGroup{entries: entries}, header: false)
+
+      assert_raise ArgumentError, ~r/Group entry count 65536 exceeds u16 max/, fn ->
+        Group.encode_fast(too_many, encode_byte, 1)
+      end
+
+      assert {:error, %GridCodec.ValidationError{} = error} =
+               ByteGroup.encode(%ByteGroup{entries: too_many}, header: false)
+
+      assert Exception.message(error) =~ "Group entry count 65536 exceeds u16 max"
+    end
+
+    test "fast and generated encoders reject widths that exceed u16" do
+      width = Group.max_entry_size()
+      payload = :binary.copy(<<1>>, width)
+      too_wide = <<payload::binary, 1>>
+
+      assert <<65_535::little-16, 1::little-16, ^payload::binary>> =
+               Group.encode_fast([payload], &Function.identity/1, width)
+
+      assert_raise ArgumentError, ~r/Entry size 65536 exceeds u16 max/, fn ->
+        Group.encode_fast([too_wide], &Function.identity/1, width + 1)
+      end
+
+      assert {:ok, <<0, 0, 0, 0>>} =
+               WideInlineGroup.encode(%WideInlineGroup{entries: []}, header: false)
+
+      assert {:error, %GridCodec.ValidationError{} = error} =
+               WideInlineGroup.encode(%WideInlineGroup{entries: [%{bytes: too_wide}]},
+                 header: false
+               )
+
+      assert Exception.message(error) =~ "Entry size 65536 exceeds u16 max"
     end
   end
 
@@ -156,6 +325,61 @@ defmodule GridCodec.GroupTest do
       assert Group.block_length(group) == 12
       assert rest == "tail"
     end
+
+    test "all raising parser variants reject nonempty zero-width groups" do
+      batch_decoder = fn _binary, acc -> acc end
+      entry_decoder = &decode_entry/1
+      binary = <<0, 0, 2, 0, 7>>
+
+      for arguments <- [
+            [binary, entry_decoder],
+            [binary, entry_decoder, batch_decoder],
+            [binary, entry_decoder, batch_decoder, 12, <<0::96>>]
+          ] do
+        assert_raise ArgumentError, ~r/positive entry size/, fn ->
+          apply(Group, :parse_with_rest!, arguments)
+        end
+      end
+
+      {group, <<7>>} = Group.parse_with_rest!(<<0, 0, 0, 0, 7>>, entry_decoder)
+      assert Group.count(group) == 0
+    end
+  end
+
+  test "generated fixed-group encoder rejects nonempty zero-width entries" do
+    entry_codec = GridCodec.GroupTest.ZeroWidthEntry
+    group_codec = GridCodec.GroupTest.ZeroWidthGroup
+
+    # Capture the field-macro diagnostic from this deliberately fieldless codec.
+    Code.with_diagnostics(fn ->
+      defmodule ZeroWidthEntry do
+        use GridCodec.Struct, doc_examples: false
+
+        defcodec do
+          virtual :metadata, default: nil
+        end
+      end
+
+      defmodule ZeroWidthGroup do
+        use GridCodec.Struct, doc_examples: false
+
+        defcodec do
+          group :entries, of: ZeroWidthEntry
+        end
+      end
+    end)
+
+    assert entry_codec.block_length() == 0
+
+    assert {:ok, <<0, 0, 0, 0>>} =
+             group_codec.encode(struct(group_codec, entries: []), header: false)
+
+    assert {:error, %GridCodec.ValidationError{} = error} =
+             group_codec.encode(struct(group_codec, entries: [struct(entry_codec)]),
+               header: false
+             )
+
+    assert Exception.message(error) =~ "positive entry size"
   end
 
   describe "get_entry/2" do

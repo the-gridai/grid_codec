@@ -64,6 +64,59 @@ defmodule GridCodec.Types.EnumTest do
       assert OrderSide.encoding() == :u8
       assert LargeEnum.encoding() == :u16
     end
+
+    test "declared values must fit the underlying type and leave its null sentinel free" do
+      for {encoding, null} <- [u8: 255, u16: 65_535, u32: 4_294_967_295],
+          value <- [null, null + 1] do
+        assert_raise CompileError, ~r/Enum value :invalid is #{value}\./, fn ->
+          Code.compile_string("""
+          defmodule #{inspect(__MODULE__)}.InvalidRange do
+            use GridCodec.Types.Enum, encoding: #{inspect(encoding)}
+            defenum do
+              value :invalid, #{value}
+            end
+          end
+          """)
+        end
+      end
+    end
+
+    test "the last valid explicit label roundtrips and auto-increment cannot claim the sentinel" do
+      defmodule LastValid do
+        use GridCodec.Types.Enum, encoding: :u8
+
+        defenum do
+          value(:last_valid, 254)
+        end
+      end
+
+      assert LastValid.decode(LastValid.encode(:last_valid)) == {:last_valid, <<>>}
+
+      assert_raise CompileError, ~r/Enum value :next is 255\./, fn ->
+        Code.compile_string("""
+        defmodule #{inspect(__MODULE__)}.ExhaustedRange do
+          use GridCodec.Types.Enum, encoding: :u8
+          defenum do
+            value :last_valid, 254
+            value :next
+          end
+        end
+        """)
+      end
+    end
+
+    test "nil is reserved and cannot name a label" do
+      assert_raise CompileError, ~r/nil enum label is reserved/, fn ->
+        Code.compile_string("""
+        defmodule #{inspect(__MODULE__)}.ReservedLabel do
+          use GridCodec.Types.Enum
+          defenum do
+            value nil, 0
+          end
+        end
+        """)
+      end
+    end
   end
 
   describe "encode/decode" do

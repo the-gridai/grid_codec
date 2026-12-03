@@ -4,6 +4,7 @@ defmodule GridCodec.Type.Refined do
 
   A refined type delegates binary layout, encode, decode, and access behavior to
   a base type, then layers an additional field-local rule on top via `refine/1`.
+  The `:base` option accepts a built-in type atom or a type module.
 
   This keeps field-local invariants in the type system, so whole-struct
   validation pipelines can focus on cross-field/state rules.
@@ -19,19 +20,20 @@ defmodule GridCodec.Type.Refined do
         def refine(_), do: {:error, "must be >= 0"}
       end
 
-  The refinement is enforced by `new/1`/`update/2` coercion and by encode-time
-  validation when `validate: true` is enabled.
+  The refinement runs during `new/1` and `update/2` coercion. When the codec
+  enables `validate: true`, it also runs during encode-time validation and
+  when decoding with decoded validation enabled.
   """
 
   @callback refine(term()) :: :ok | {:error, String.t()}
 
   defmacro __using__(opts) do
-    base = Keyword.fetch!(opts, :base)
+    base = opts |> Keyword.fetch!(:base) |> Macro.expand(__CALLER__)
 
     base_module =
       case GridCodec.Type.lookup(base, %{}) do
         {:ok, module} ->
-          module
+          Code.ensure_compiled!(module)
 
         {:error, :unknown_type} ->
           raise ArgumentError, "unknown refined base type: #{inspect(base)}"
@@ -68,6 +70,16 @@ defmodule GridCodec.Type.Refined do
 
       @doc false
       def get_value(binary, offset, endian), do: @base_type.get_value(binary, offset, endian)
+
+      if function_exported?(@base_type, :required_field_decode_never_nil?, 0) do
+        @impl GridCodec.Type
+        def required_field_decode_never_nil?, do: @base_type.required_field_decode_never_nil?()
+      end
+
+      if function_exported?(@base_type, :getter_returns_binary?, 0) do
+        @impl GridCodec.Type
+        def getter_returns_binary?, do: @base_type.getter_returns_binary?()
+      end
 
       if function_exported?(@base_type, :decode_value_ast, 1) do
         @impl GridCodec.Type
@@ -145,12 +157,14 @@ defmodule GridCodec.Type.Refined do
                   :ok
 
                 {:error, reason} ->
-                  raise GridCodec.ValidationError.invariant_failed(
-                          unquote(codec_module),
-                          unquote(field_name),
-                          reason,
-                          %{type: unquote(mod), validation: :type_refinement}
-                        )
+                  :erlang.error(
+                    GridCodec.ValidationError.invariant_failed(
+                      unquote(codec_module),
+                      unquote(field_name),
+                      reason,
+                      %{type: unquote(mod), validation: :type_refinement}
+                    )
+                  )
               end
           end
         end

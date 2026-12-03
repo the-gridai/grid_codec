@@ -153,6 +153,12 @@ Binary validation is intentionally a subset. It reuses fixed-field metadata and
 zero-copy extraction, so it works best for fixed-size fields and simple
 comparison/presence checks.
 
+For framed data, binary validation checks that the declared fixed block is
+present. It feeds absent fields in a shorter compatible block the same null
+padding as the decoder. Bytes after that block cannot satisfy a validator's
+missing field. For headerless data, a payload shorter than the referenced
+fields returns `{:error, :invalid_binary}`.
+
 ## Support Matrix
 
 | Validator kind | Decoded | Binary | Notes |

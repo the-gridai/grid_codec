@@ -53,6 +53,23 @@ defmodule GridCodec.BatchTypedFramesDslTest do
     end
   end
 
+  defmodule TextEntry do
+    use GridCodec.Struct, template_id: 762, schema_id: 70, version: 1
+
+    defcodec do
+      field :text, :string32
+    end
+  end
+
+  defmodule TextBatch do
+    use GridCodec.Struct, template_id: 763, schema_id: 70, version: 1
+
+    defcodec do
+      field :id, :u8
+      batch(:entries, any_of: [TextEntry], strategy: :typed_frames)
+    end
+  end
+
   defp make_small(id), do: %SmallCommand{order_id: id, timestamp: 1_000_000}
 
   defp make_medium(id),
@@ -130,6 +147,30 @@ defmodule GridCodec.BatchTypedFramesDslTest do
   end
 
   describe "typed_frames DSL integration" do
+    test "both typed-frame writers enforce the sixteen-bit payload length" do
+      specs = [{0, TextEntry, TextEntry.block_length()}]
+      max_entry = %TextEntry{text: :binary.copy(<<1>>, 65_531)}
+      oversized_entry = %TextEntry{text: :binary.copy(<<1>>, 65_532)}
+
+      assert {:ok, wire} = GridCodec.Batch.TypedFrames.encode([max_entry], specs)
+      assert <<_header::binary-size(8), 0::little-32, 0, 65_535::little-16, _::binary>> = wire
+      assert {:ok, encoded} = TextBatch.encode(%TextBatch{id: 1, entries: [max_entry]})
+      assert {:ok, decoded} = TextBatch.decode(encoded)
+      assert {:ok, {0, 0, %{text: text}}} = GridCodec.Batch.get(decoded.entries, 0)
+      assert text == max_entry.text
+
+      message = "TypedFrames payload length 65536 exceeds u16 max (65535)"
+
+      assert_raise ArgumentError, message, fn ->
+        GridCodec.Batch.TypedFrames.encode([oversized_entry], specs)
+      end
+
+      assert {:error, %GridCodec.ValidationError{} = error} =
+               TextBatch.encode(%TextBatch{id: 1, entries: [oversized_entry]})
+
+      assert Exception.message(error) =~ message
+    end
+
     test "struct is created with commands field" do
       cmd = %MarketCommandsTF{}
       assert cmd.commands == []

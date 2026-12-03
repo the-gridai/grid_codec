@@ -33,7 +33,7 @@ defmodule GridCodec.Types.CharArray do
 
       # "ABC" → <<65, 66, 67, 0, 0, 0, 0, 0>> (8 bytes)
 
-  Decoding strips trailing null bytes:
+  Decoding stops at the first null byte:
 
       # <<65, 66, 67, 0, 0, 0, 0, 0>> → "ABC"
 
@@ -114,65 +114,20 @@ defmodule GridCodec.Types.CharArray do
       If the string exceeds the length, behavior depends on `:on_overflow` option.
       """
       @spec encode(String.t() | nil) :: binary()
-      def encode(nil), do: <<0::size(@char_array_length * 8)>>
+      def encode(nil), do: unquote(null_ast(length))
 
-      unquote(
-        case on_overflow do
-          :truncate ->
-            quote do
-              def encode(string) when is_binary(string) do
-                byte_len = byte_size(string)
-
-                cond do
-                  byte_len == @char_array_length ->
-                    string
-
-                  byte_len < @char_array_length ->
-                    padding_size = @char_array_length - byte_len
-                    <<string::binary, 0::size(padding_size * 8)>>
-
-                  true ->
-                    binary_part(string, 0, @char_array_length)
-                end
-              end
-            end
-
-          :error ->
-            quote do
-              def encode(string) when is_binary(string) do
-                byte_len = byte_size(string)
-
-                cond do
-                  byte_len == @char_array_length ->
-                    string
-
-                  byte_len < @char_array_length ->
-                    padding_size = @char_array_length - byte_len
-                    <<string::binary, 0::size(padding_size * 8)>>
-
-                  true ->
-                    raise ArgumentError,
-                          "String length #{byte_len} exceeds char array length #{@char_array_length}"
-                end
-              end
-            end
-        end
-      )
+      def encode(string) when is_binary(string) do
+        unquote(encode_binary_ast(quote(do: string), length, on_overflow))
+      end
 
       @doc """
       Decodes a fixed-length binary to a string.
 
-      Trailing null bytes are stripped.
+      Bytes from the first null byte onward are discarded.
       """
       @spec decode(binary()) :: String.t()
       def decode(binary) when byte_size(binary) >= @char_array_length do
-        data = binary_part(binary, 0, @char_array_length)
-
-        case :binary.match(data, <<0>>) do
-          {0, _} -> ""
-          {pos, _} -> binary_part(data, 0, pos)
-          :nomatch -> data
-        end
+        unquote(decode_prefix_ast(quote(do: binary), length))
       end
 
       # GridCodec.Type callbacks
@@ -184,66 +139,17 @@ defmodule GridCodec.Types.CharArray do
       def alignment, do: 1
 
       @impl GridCodec.Type
-      def null_value, do: String.duplicate(<<0>>, @char_array_length)
+      def null_value, do: unquote(null_ast(length))
 
-      unquote(
-        case on_overflow do
-          :truncate ->
-            quote do
-              @impl GridCodec.Type
-              def encode_ast(name, _default, _endian, data_var) do
-                len = @char_array_length
-
-                quote do
-                  case :maps.get(unquote(name), unquote(data_var), nil) do
-                    nil ->
-                      <<0::size(unquote(len) * 8)>>
-
-                    string when is_binary(string) ->
-                      case byte_size(string) do
-                        unquote(len) ->
-                          string
-
-                        bl when bl < unquote(len) ->
-                          <<string::binary, 0::size((unquote(len) - bl) * 8)>>
-
-                        _ ->
-                          binary_part(string, 0, unquote(len))
-                      end
-                  end :: binary - size(unquote(len))
-                end
-              end
-            end
-
-          :error ->
-            quote do
-              @impl GridCodec.Type
-              def encode_ast(name, _default, _endian, data_var) do
-                len = @char_array_length
-
-                quote do
-                  case :maps.get(unquote(name), unquote(data_var), nil) do
-                    nil ->
-                      <<0::size(unquote(len) * 8)>>
-
-                    string when is_binary(string) ->
-                      case byte_size(string) do
-                        unquote(len) ->
-                          string
-
-                        bl when bl < unquote(len) ->
-                          <<string::binary, 0::size((unquote(len) - bl) * 8)>>
-
-                        _ ->
-                          raise ArgumentError,
-                                "String length #{byte_size(string)} exceeds char array length #{unquote(len)}"
-                      end
-                  end :: binary - size(unquote(len))
-                end
-              end
-            end
-        end
-      )
+      @impl GridCodec.Type
+      def encode_ast(name, _default, _endian, data_var) do
+        GridCodec.Types.CharArray.encode_field_ast(
+          name,
+          data_var,
+          @char_array_length,
+          @on_overflow
+        )
+      end
 
       @impl GridCodec.Type
       def coerce_ast(var) do
@@ -253,14 +159,7 @@ defmodule GridCodec.Types.CharArray do
               {:ok, nil}
 
             v when is_binary(v) ->
-              trimmed =
-                case :binary.match(v, <<0>>) do
-                  {0, _} -> ""
-                  {pos, _} -> binary_part(v, 0, pos)
-                  :nomatch -> v
-                end
-
-              {:ok, trimmed}
+              {:ok, unquote(GridCodec.Types.CharArray.decode_value_ast(quote(do: v)))}
 
             v ->
               {:error, "expected string for char array, got: #{inspect(v)}"}
@@ -338,18 +237,12 @@ defmodule GridCodec.Types.CharArray do
 
       @impl GridCodec.Type
       def decode_pattern_ast(var, _endian) do
-        quote do: unquote(var) :: binary - size(unquote(@char_array_length))
+        GridCodec.Types.CharArray.decode_pattern_ast(var, @char_array_length)
       end
 
       @impl GridCodec.Type
       def decode_value_ast(var) do
-        quote do
-          case :binary.match(unquote(var), <<0>>) do
-            {0, _} -> ""
-            {pos, _} -> binary_part(unquote(var), 0, pos)
-            :nomatch -> unquote(var)
-          end
-        end
+        GridCodec.Types.CharArray.decode_value_ast(var)
       end
 
       @impl GridCodec.Type
@@ -361,18 +254,7 @@ defmodule GridCodec.Types.CharArray do
 
       @impl GridCodec.Type
       def getter_ast(offset, _endian, payload_var) do
-        len = @char_array_length
-
-        quote do
-          <<_::binary-size(unquote(offset)), val::binary-size(unquote(len)), _::binary>> =
-            unquote(payload_var)
-
-          case :binary.match(val, <<0>>) do
-            {0, _} -> ""
-            {pos, _} -> binary_part(val, 0, pos)
-            :nomatch -> val
-          end
-        end
+        GridCodec.Types.CharArray.getter_ast(offset, payload_var, @char_array_length)
       end
 
       # Generator for property testing
@@ -396,6 +278,100 @@ defmodule GridCodec.Types.CharArray do
           )
         end
       end
+    end
+  end
+
+  @doc false
+  def null_ast(width) do
+    quote do: <<0::size(unquote(width) * 8)>>
+  end
+
+  @doc false
+  def encode_binary_ast(binary, width, on_overflow) do
+    length = Macro.var(:char_array_byte_length, __MODULE__)
+
+    overflow =
+      case on_overflow do
+        :truncate ->
+          quote do: binary_part(unquote(binary), 0, unquote(width))
+
+        :error ->
+          quote do
+            message =
+              "String length " <>
+                Integer.to_string(unquote(length)) <>
+                " exceeds char array length " <> Integer.to_string(unquote(width))
+
+            :erlang.error(%ArgumentError{message: message})
+          end
+      end
+
+    quote do
+      unquote(length) = byte_size(unquote(binary))
+
+      cond do
+        unquote(length) == unquote(width) ->
+          unquote(binary)
+
+        unquote(length) < unquote(width) ->
+          padding_size = unquote(width) - unquote(length)
+          <<unquote(binary)::binary, 0::size(padding_size * 8)>>
+
+        true ->
+          unquote(overflow)
+      end
+    end
+  end
+
+  @doc false
+  def encode_field_ast(name, data, width, on_overflow) do
+    value = Macro.var(:char_array_value, __MODULE__)
+
+    quote do
+      case :maps.get(unquote(name), unquote(data), nil) do
+        nil ->
+          unquote(null_ast(width))
+
+        unquote(value) when is_binary(unquote(value)) ->
+          unquote(encode_binary_ast(value, width, on_overflow))
+      end :: binary - size(unquote(width))
+    end
+  end
+
+  @doc false
+  def decode_prefix_ast(binary, width) do
+    field = Macro.var(:char_array_field, __MODULE__)
+
+    quote do
+      unquote(field) = binary_part(unquote(binary), 0, unquote(width))
+      unquote(decode_value_ast(field))
+    end
+  end
+
+  @doc false
+  def decode_pattern_ast(var, width) do
+    quote do: unquote(var) :: binary - size(unquote(width))
+  end
+
+  @doc false
+  def decode_value_ast(var) do
+    quote do
+      case :binary.match(unquote(var), <<0>>) do
+        {0, _} -> ""
+        {pos, _} -> binary_part(unquote(var), 0, pos)
+        :nomatch -> unquote(var)
+      end
+    end
+  end
+
+  @doc false
+  def getter_ast(offset, payload, width) do
+    field = Macro.var(:char_array_field, __MODULE__)
+    segment = decode_pattern_ast(field, width)
+
+    quote do
+      <<_::binary-size(unquote(offset)), unquote(segment), _::binary>> = unquote(payload)
+      unquote(decode_value_ast(field))
     end
   end
 end

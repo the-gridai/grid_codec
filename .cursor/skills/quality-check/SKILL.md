@@ -62,6 +62,21 @@ unknown-function/type warnings or miss generated-code regressions.
 **Pass criteria:** Zero format issues, zero credo issues, zero compile warnings
 in both projects, all tests green. If any fail, fix before proceeding.
 
+### Formal verification (Lynx)
+
+**Read the formal-verification skill.** Mirrors CI `Lynx Proofs`; needs Elixir
+1.21.0-rc.0 / OTP 29.0.1 and `elan` (Lean 4.36.0).
+
+```bash
+cd proofs/lynx && mix deps.get --only test
+cd proofs/lynx && LYNX_CACHE=0 mix test && elixir coverage.exs
+```
+
+**Pass criteria:** every law passes uncached; `coverage.exs` exits cleanly.
+Record the Proved/Partial/Open counts it prints and compare them with
+`docs/verification-coverage.md`. A drop in **Proved** is a regression even when
+every runtime test passes.
+
 ## Phase 2: Test Coverage Audit
 
 **Read the testing-strategy skill** for patterns and conventions.
@@ -246,6 +261,7 @@ After all phases, produce a summary:
 - Example app compile (--warnings-as-errors): PASS/FAIL
 - Library tests: PASS/FAIL (N tests, N failures)
 - Example app tests: PASS/FAIL
+- Lynx proofs (uncached): PASS/FAIL (N laws); coverage N/52 proved, N partial, N open
 
 ### Phase 2: Tests
 - Coverage gaps: [list or "none"]

@@ -23,6 +23,13 @@ description: Profile and optimize GridCodec encode/decode performance using tpro
 
 ## Key Optimization Patterns
 
+**Optimizations must keep the proofs.** Lynx laws in `proofs/lynx` check the
+compiled encode/decode code, so an optimization that reshapes generated code
+is only done when both the benchmark and `cd proofs/lynx && LYNX_CACHE=0 mix test`
+pass. Inlining and fewer helper calls usually make proofs simpler; changing a
+proved function's arity or adding higher-order stdlib calls breaks them. See
+the formal-verification skill.
+
 ### AST Inlining
 The #1 pattern in this codebase. Replace runtime function calls in `encode_ast`/`decode_value_ast` with inline `case` expressions. The JIT can optimize inline code but can't see through function captures or dynamic dispatch.
 

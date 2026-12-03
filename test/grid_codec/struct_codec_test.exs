@@ -293,6 +293,8 @@ defmodule GridCodec.StructCodecTest do
       binary = <<header::binary, payload::binary>>
 
       assert {:error, {:template_id_mismatch, 999, 7}} = HeaderStruct.decode(binary)
+      assert {:error, {:template_id_mismatch, 999, 7}} = HeaderStruct.decode(binary, header: true)
+      assert {:error, {:template_id_mismatch, 999, 7}} = HeaderStruct.decode_only(binary, [:id])
     end
 
     test "decode! validates schema_id" do
@@ -309,6 +311,7 @@ defmodule GridCodec.StructCodecTest do
       binary = <<header::binary, payload::binary>>
 
       assert {:error, {:schema_id_mismatch, 999, 100}} = HeaderStruct.decode(binary)
+      assert {:error, {:schema_id_mismatch, 999, 100}} = HeaderStruct.decode_only(binary, [:id])
     end
 
     test "decode! validates version" do
@@ -325,6 +328,8 @@ defmodule GridCodec.StructCodecTest do
       binary = <<header::binary, payload::binary>>
 
       assert {:error, {:version_too_new, 99, 2}} = HeaderStruct.decode(binary)
+      assert {:error, {:version_too_new, 99, 2}} = HeaderStruct.decode_only(binary, [:id])
+      assert {:error, {:version_too_new, 99, 2}} = HeaderStruct.validate_binary(binary)
     end
 
     test "decode! accepts older versions" do

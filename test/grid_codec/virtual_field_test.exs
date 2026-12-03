@@ -135,6 +135,25 @@ defmodule GridCodec.VirtualFieldTest do
 
       assert s.tracked == :active
     end
+
+    test "updates preserve runtime-only virtual values outside coercion" do
+      existing = %NoValidateVirtual{id: 1, cache: %{retained: true}, tracked: :active}
+
+      assert {:ok, %NoValidateVirtual{id: 2, cache: %{retained: true}, tracked: :active}} =
+               NoValidateVirtual.update(existing, %{"id" => "2"})
+    end
+
+    test "string-key updates resolve declared fields and preserve undeclared-key behavior" do
+      existing = %NoValidateVirtual{id: 1, tracked: :idle}
+
+      assert {:ok, %NoValidateVirtual{id: 2, tracked: :active}} =
+               NoValidateVirtual.update(existing, %{"id" => "2", "tracked" => :active})
+
+      assert NoValidateVirtual.update(existing, %{"ok" => :ignored}) == {:ok, existing}
+
+      unknown = "grid_codec_unknown_field_#{System.unique_integer([:positive])}"
+      assert_raise ArgumentError, fn -> NoValidateVirtual.update(existing, %{unknown => 1}) end
+    end
   end
 
   describe "schema introspection" do

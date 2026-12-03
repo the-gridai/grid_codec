@@ -265,3 +265,53 @@ jobs:
 
       - name: Check for breaking changes
         run: cd example_app && mix grid_codec.breaking
+
+  lynx-proofs:
+    name: Lynx Proofs
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      LYNX_ELIXIR_VERSION: "1.21.0-rc.0"
+      LYNX_OTP_VERSION: "29.0.1"
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Elixir
+        uses: erlef/setup-beam@v1
+        with:
+          elixir-version: ${{ env.LYNX_ELIXIR_VERSION }}
+          otp-version: ${{ env.LYNX_OTP_VERSION }}
+          version-type: strict
+
+      - name: Install Lean toolchain manager
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Restore Lean and proof dependencies cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.elan/toolchains
+            proofs/lynx/deps
+            proofs/lynx/_build
+          key: ${{ runner.os }}-lynx-${{ env.LYNX_ELIXIR_VERSION }}-${{ env.LYNX_OTP_VERSION }}-${{ hashFiles('proofs/lynx/mix.lock', 'proofs/lynx/lean-toolchain') }}
+          restore-keys: |
+            ${{ runner.os }}-lynx-${{ env.LYNX_ELIXIR_VERSION }}-${{ env.LYNX_OTP_VERSION }}-
+
+      - name: Install dependencies
+        working-directory: proofs/lynx
+        run: mix deps.get --only test
+
+      - name: Check proofs (uncached)
+        working-directory: proofs/lynx
+        env:
+          LYNX_CACHE: "0"
+        run: mix test
+
+      - name: Check coverage inventory
+        working-directory: proofs/lynx
+        run: elixir coverage.exs

@@ -715,6 +715,12 @@ mix test --cover
 mix dialyzer
 ```
 
+### Formal verification
+
+The [Lynx proof suite](proofs/lynx/README.md) checks selected wire contracts against
+compiled GridCodec code. The [coverage inventory](docs/verification-coverage.md)
+defines the contracts counted in the verification percentage.
+
 ### Publishing a release
 
 1. Bump `@version` in `mix.exs` and add a `## [X.Y.Z] - YYYY-MM-DD` entry to `CHANGELOG.md`.

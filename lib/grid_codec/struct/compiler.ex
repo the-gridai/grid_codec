@@ -3,6 +3,8 @@ defmodule GridCodec.Struct.Compiler do
 
   import Bitwise
 
+  alias GridCodec.Batch.TypedFrames.Wire
+
   @doc false
   def compute_struct_fields(fields, groups, batches, virtuals \\ [], field_defaults \\ []) do
     build_struct_fields(
@@ -149,6 +151,9 @@ defmodule GridCodec.Struct.Compiler do
 
     # Build schema metadata
     field_names = Enum.map(fields, fn {name, _, _} -> name end)
+
+    update_fields =
+      field_names ++ Enum.map(processed_groups, &elem(&1, 0)) ++ Keyword.keys(virtuals)
 
     batch_meta =
       Enum.map(batches, fn {name, any_of_modules, batch_opts} ->
@@ -329,7 +334,7 @@ defmodule GridCodec.Struct.Compiler do
       def new(attrs) when is_map(attrs) do
         case __cast__(attrs) do
           {:ok, coerced} ->
-            struct = struct(unquote(module), coerced)
+            struct = struct(__struct__(), coerced)
 
             unquote(
               if validation_active do
@@ -349,7 +354,9 @@ defmodule GridCodec.Struct.Compiler do
         end
       end
 
-      unquote(generate_update_and_helpers(module, generate_typespec, validation_active))
+      unquote(
+        generate_update_and_helpers(module, generate_typespec, validation_active, update_fields)
+      )
 
       # Internal: coerce attrs map, return {:ok, coerced_map} or {:error, %ValidationError{}}
       unquote(generate_cast_fn(resolved_fields, processed_groups, virtuals, env.module))
@@ -359,6 +366,7 @@ defmodule GridCodec.Struct.Compiler do
           normalized_validations,
           resolved_fields,
           field_offsets,
+          null_fixed_block,
           endian,
           validation_active,
           env.module,
@@ -691,42 +699,27 @@ defmodule GridCodec.Struct.Compiler do
       unquote(
         if forward_compatible_fixed_append? do
           quote do
-            defp validate_header(header) do
-              cond do
-                header.template_id != unquote(template_id) ->
-                  {:error, {:template_id_mismatch, header.template_id, unquote(template_id)}}
-
-                header.schema_id != unquote(schema_id) ->
-                  {:error, {:schema_id_mismatch, header.schema_id, unquote(schema_id)}}
-
-                header.version > unquote(version) and
-                    header.block_length > @__current_block_length__ ->
-                  :ok
-
-                header.version > unquote(version) ->
-                  {:error, {:version_too_new, header.version, unquote(version)}}
-
-                true ->
-                  :ok
-              end
+            @compile {:inline, decode_codec_header: 1}
+            defp decode_codec_header(binary) do
+              GridCodec.Header.decode_for_forward(
+                binary,
+                unquote(template_id),
+                unquote(schema_id),
+                unquote(version),
+                @__current_block_length__
+              )
             end
           end
         else
           quote do
-            defp validate_header(header) do
-              cond do
-                header.template_id != unquote(template_id) ->
-                  {:error, {:template_id_mismatch, header.template_id, unquote(template_id)}}
-
-                header.schema_id != unquote(schema_id) ->
-                  {:error, {:schema_id_mismatch, header.schema_id, unquote(schema_id)}}
-
-                header.version > unquote(version) ->
-                  {:error, {:version_too_new, header.version, unquote(version)}}
-
-                true ->
-                  :ok
-              end
+            @compile {:inline, decode_codec_header: 1}
+            defp decode_codec_header(binary) do
+              GridCodec.Header.decode_for(
+                binary,
+                unquote(template_id),
+                unquote(schema_id),
+                unquote(version)
+              )
             end
           end
         end
@@ -1788,16 +1781,9 @@ defmodule GridCodec.Struct.Compiler do
       Enum.map(type_specs, fn {tag, mod, _bl} ->
         body =
           quote do
+            require Wire
             {:ok, payload} = unquote(mod).encode(unquote(entry_var), header: false)
-            payload_len = byte_size(payload)
-
-            if payload_len > 65_535 do
-              raise ArgumentError,
-                    "TypedFrames payload length #{payload_len} exceeds u16 max (65535)"
-            end
-
-            <<unquote(seq_var)::little-32, unquote(tag)::8, payload_len::little-16,
-              payload::binary>>
+            Wire.frame(unquote(seq_var), unquote(tag), payload)
           end
 
         {:->, [], [[mod], body]}
@@ -1824,11 +1810,10 @@ defmodule GridCodec.Struct.Compiler do
       end
 
       defp unquote(group_fn)(entries) when is_list(entries) do
+        require Wire
         count = length(entries)
         frames_iodata = unquote(loop_fn)(entries, 0)
-        frames_bin = :erlang.iolist_to_binary(frames_iodata)
-        body_size = 4 + byte_size(frames_bin)
-        <<body_size::little-32, count::little-32, frames_bin::binary>>
+        Wire.batch(count, frames_iodata)
       end
 
       defp unquote(loop_fn)([], _seq), do: []
@@ -1968,7 +1953,6 @@ defmodule GridCodec.Struct.Compiler do
 
           encoder_fn = generate_auto_entry_encoder(name, resolved, endian)
           decoder_fn = generate_auto_entry_decoder(name, resolved, endian)
-          batch_encoder_fn = generate_auto_batch_encoder(name, resolved, endian)
           batch_decoder_fn = generate_auto_batch_decoder(name, resolved, endian)
 
           encoder_fn_name = :"__encode_#{name}_entry__"
@@ -1983,6 +1967,7 @@ defmodule GridCodec.Struct.Compiler do
           block_length =
             Enum.reduce(resolved, 0, fn f, acc -> acc + effective_size(f) end)
 
+          batch_encoder_fn = generate_direct_group_batch_encoder(name, block_length)
           null_block = compute_group_null_block(resolved, block_length, endian)
 
           updated_opts =
@@ -2107,7 +2092,7 @@ defmodule GridCodec.Struct.Compiler do
       {{name, nil, updated_opts}, acc_fns ++ [encoder_fn, decoder_fn, batch_encoder_fn]}
     else
       block_length = type_module.size()
-      batch_encoder_fn = generate_scalar_batch_encoder(name, block_length)
+      batch_encoder_fn = generate_direct_group_batch_encoder(name, block_length)
       batch_decoder_fn = generate_scalar_batch_decoder(name, block_length)
       batch_encoder_fn_name = :"__encode_#{name}_group__"
       batch_decoder_fn_name = :"__decode_all_#{name}__"
@@ -2186,33 +2171,6 @@ defmodule GridCodec.Struct.Compiler do
     end
   end
 
-  defp generate_scalar_batch_encoder(group_name, block_length) do
-    group_fn = :"__encode_#{group_name}_group__"
-    loop_fn = :"__encode_#{group_name}_list__"
-    entry_fn = :"__encode_#{group_name}_entry__"
-
-    quote do
-      defp unquote(group_fn)([]) do
-        <<0::little-16, 0::little-16>>
-      end
-
-      defp unquote(group_fn)(entries) when is_list(entries) do
-        count = length(entries)
-        iodata = unquote(loop_fn)(entries)
-
-        :erlang.iolist_to_binary([
-          <<unquote(block_length)::little-16, count::little-16>> | iodata
-        ])
-      end
-
-      defp unquote(loop_fn)([]), do: []
-
-      defp unquote(loop_fn)([entry | rest]) do
-        [unquote(entry_fn)(entry) | unquote(loop_fn)(rest)]
-      end
-    end
-  end
-
   defp generate_scalar_batch_decoder(group_name, block_length) do
     fn_name = :"__decode_all_#{group_name}__"
     entry_decoder = :"__decode_#{group_name}_entry__"
@@ -2265,7 +2223,9 @@ defmodule GridCodec.Struct.Compiler do
     end
   end
 
-  defp generate_direct_group_batch_encoder(group_name, block_length) do
+  # Direct local calls keep fixed-width group entry encoders JIT-inlineable.
+  defp generate_direct_group_batch_encoder(group_name, block_length)
+       when block_length in 1..0xFFFF do
     group_fn = :"__encode_#{group_name}_group__"
     loop_fn = :"__encode_#{group_name}_list__"
     entry_fn = :"__encode_#{group_name}_entry__"
@@ -2277,6 +2237,11 @@ defmodule GridCodec.Struct.Compiler do
 
       defp unquote(group_fn)(entries) when is_list(entries) do
         count = length(entries)
+
+        if count > unquote(GridCodec.Group.max_entries()) do
+          GridCodec.Group.raise_entry_count!(count)
+        end
+
         iodata = unquote(loop_fn)(entries)
 
         :erlang.iolist_to_binary([
@@ -2288,6 +2253,18 @@ defmodule GridCodec.Struct.Compiler do
 
       defp unquote(loop_fn)([entry | rest]) do
         [unquote(entry_fn)(entry) | unquote(loop_fn)(rest)]
+      end
+    end
+  end
+
+  defp generate_direct_group_batch_encoder(group_name, block_length) do
+    group_fn = :"__encode_#{group_name}_group__"
+    entry_fn = :"__encode_#{group_name}_entry__"
+    entry_capture = {:&, [], [{:/, [], [{entry_fn, [], Elixir}, 1]}]}
+
+    quote do
+      defp unquote(group_fn)(entries) when is_list(entries) do
+        GridCodec.Group.encode_fast(entries, unquote(entry_capture), unquote(block_length))
       end
     end
   end
@@ -2321,8 +2298,8 @@ defmodule GridCodec.Struct.Compiler do
   # The fast-path batch decoder strides by the entry module's *current* block
   # length read at decode time (not a value baked at parent-compile time), so a
   # recompiled entry module that gained a field is picked up. This path only
-  # runs when the wire entry size matches the current size; version padding for
-  # shorter historical entries is handled by `GridCodec.Group.to_list/1`.
+  # runs when the wire entry size matches the current size. `GridCodec.Group.to_list/1`
+  # handles versioned entries with different sizes.
   defp generate_typed_group_batch_decoder(group_name, module) do
     fn_name = :"__decode_all_#{group_name}__"
 
@@ -2353,38 +2330,6 @@ defmodule GridCodec.Struct.Compiler do
     quote do
       defp unquote(fn_name)(unquote(data_var)) when is_map(unquote(data_var)) do
         <<unquote_splicing(binary_parts)>>
-      end
-    end
-  end
-
-  # Generates a consolidated group encoder: direct local calls to the entry
-  # encoder (JIT-inlineable), no function captures, no anonymous wrappers.
-  defp generate_auto_batch_encoder(group_name, resolved_fields, _endian) do
-    group_fn = :"__encode_#{group_name}_group__"
-    loop_fn = :"__encode_#{group_name}_list__"
-    entry_fn = :"__encode_#{group_name}_entry__"
-
-    block_length =
-      Enum.reduce(resolved_fields, 0, fn f, acc -> acc + effective_size(f) end)
-
-    quote do
-      defp unquote(group_fn)([]) do
-        <<0::little-16, 0::little-16>>
-      end
-
-      defp unquote(group_fn)(entries) when is_list(entries) do
-        count = length(entries)
-        iodata = unquote(loop_fn)(entries)
-
-        :erlang.iolist_to_binary([
-          <<unquote(block_length)::little-16, count::little-16>> | iodata
-        ])
-      end
-
-      defp unquote(loop_fn)([]), do: []
-
-      defp unquote(loop_fn)([entry | rest]) do
-        [unquote(entry_fn)(entry) | unquote(loop_fn)(rest)]
       end
     end
   end
@@ -3861,17 +3806,17 @@ defmodule GridCodec.Struct.Compiler do
     header_size = 8
 
     fixed_field_specs =
-      Enum.map(fixed_fields, fn {name, _type_atom, module, _opts} ->
+      Enum.map(fixed_fields, fn {name, _type_atom, _module, _opts} = field ->
         payload_offset = Map.get(field_offsets, name)
         framed_offset = payload_offset + header_size
-        {name, {module, framed_offset, endian}}
+        {name, {effective_module(field), framed_offset, endian}}
       end)
       |> Map.new()
 
     payload_field_specs =
-      Enum.map(fixed_fields, fn {name, _type_atom, module, _opts} ->
+      Enum.map(fixed_fields, fn {name, _type_atom, _module, _opts} = field ->
         offset = Map.get(field_offsets, name)
-        {name, {module, offset, endian}}
+        {name, {effective_module(field), offset, endian}}
       end)
       |> Map.new()
 
@@ -3883,6 +3828,8 @@ defmodule GridCodec.Struct.Compiler do
       Compares a field from a binary against a value or another binary.
 
       Supports only fixed-size fields. Variable fields and groups require full decode.
+      For fields with a `:wire_format` override, supply the right-hand value in
+      the wire type's units, as returned by `get/2`.
 
       ## Options
 
@@ -4881,13 +4828,11 @@ defmodule GridCodec.Struct.Compiler do
           start = :erlang.monotonic_time()
 
           result =
-            case GridCodec.Header.decode(binary) do
+            case decode_codec_header(binary) do
               {:ok, header, payload} ->
-                with :ok <- validate_header(header) do
-                  payload
-                  |> decode_versioned_payload(header)
-                  |> __gridcodec_after_decode_result__(header)
-                end
+                payload
+                |> decode_versioned_payload(header)
+                |> __gridcodec_after_decode_result__(header)
 
               {:error, _} = error ->
                 error
@@ -4911,13 +4856,11 @@ defmodule GridCodec.Struct.Compiler do
 
           result =
             if Keyword.get(opts, :header, true) do
-              case GridCodec.Header.decode(binary) do
+              case decode_codec_header(binary) do
                 {:ok, header, payload} ->
-                  with :ok <- validate_header(header) do
-                    payload
-                    |> decode_versioned_payload(header)
-                    |> __gridcodec_after_decode_result__(header)
-                  end
+                  payload
+                  |> decode_versioned_payload(header)
+                  |> __gridcodec_after_decode_result__(header)
 
                 {:error, _} = error ->
                   error
@@ -4947,13 +4890,11 @@ defmodule GridCodec.Struct.Compiler do
         def decode(binary, opts \\ [])
 
         def decode(binary, []) when is_binary(binary) do
-          case GridCodec.Header.decode(binary) do
+          case decode_codec_header(binary) do
             {:ok, header, payload} ->
-              with :ok <- validate_header(header) do
-                payload
-                |> decode_versioned_payload(header)
-                |> __gridcodec_after_decode_result__(header)
-              end
+              payload
+              |> decode_versioned_payload(header)
+              |> __gridcodec_after_decode_result__(header)
 
             {:error, _} = error ->
               error
@@ -4963,13 +4904,11 @@ defmodule GridCodec.Struct.Compiler do
         def decode(binary, opts) when is_binary(binary) do
           result =
             if Keyword.get(opts, :header, true) do
-              case GridCodec.Header.decode(binary) do
+              case decode_codec_header(binary) do
                 {:ok, header, payload} ->
-                  with :ok <- validate_header(header) do
-                    payload
-                    |> decode_versioned_payload(header)
-                    |> __gridcodec_after_decode_result__(header)
-                  end
+                  payload
+                  |> decode_versioned_payload(header)
+                  |> __gridcodec_after_decode_result__(header)
 
                 {:error, _} = error ->
                   error
@@ -5004,7 +4943,10 @@ defmodule GridCodec.Struct.Compiler do
           :binary ->
             case result do
               {:ok, struct} ->
-                case validate_binary(binary, header: Keyword.get(opts, :header, true)) do
+                case validate_binary(binary,
+                       header: Keyword.get(opts, :header, true),
+                       __gridcodec_header__: Keyword.get(opts, :__gridcodec_header__)
+                     ) do
                   :ok -> {:ok, struct}
                   {:error, _} = error -> error
                 end
@@ -5031,7 +4973,10 @@ defmodule GridCodec.Struct.Compiler do
         {:ok, struct} ->
           errors =
             __errors_from_validation_result__(
-              validate_binary(binary, header: Keyword.get(opts, :header, true))
+              validate_binary(binary,
+                header: Keyword.get(opts, :header, true),
+                __gridcodec_header__: Keyword.get(opts, :__gridcodec_header__)
+              )
             ) ++ __errors_from_validation_result__(validate_struct(struct))
 
           errors = __dedupe_validation_errors__(errors)
@@ -5051,7 +4996,10 @@ defmodule GridCodec.Struct.Compiler do
     quote do
       case result do
         {:ok, struct} ->
-          case validate_binary(binary, header: Keyword.get(opts, :header, true)) do
+          case validate_binary(binary,
+                 header: Keyword.get(opts, :header, true),
+                 __gridcodec_header__: Keyword.get(opts, :__gridcodec_header__)
+               ) do
             :ok -> {:ok, struct}
             {:error, _} = error -> error
           end
@@ -5215,10 +5163,10 @@ defmodule GridCodec.Struct.Compiler do
     end
   end
 
-  defp binary_validation_binding_ast(field, field_lookup, field_offsets, endian, header?) do
+  defp binary_validation_binding_ast(field, field_lookup, field_offsets, endian) do
     field_meta = Map.fetch!(field_lookup, field)
     getter_module = effective_module(field_meta)
-    offset = Map.fetch!(field_offsets, field) + if(header?, do: 8, else: 0)
+    offset = Map.fetch!(field_offsets, field)
     getter = getter_module.getter_ast(offset, endian, quote(do: binary))
     var = validation_field_var(field)
 
@@ -5487,6 +5435,7 @@ defmodule GridCodec.Struct.Compiler do
          validations,
          fields,
          field_offsets,
+         null_fixed_block,
          endian,
          validation_active,
          module,
@@ -5500,17 +5449,18 @@ defmodule GridCodec.Struct.Compiler do
     binary_refs = validation_field_refs(binary_checks)
     decoded_bindings = Enum.map(decoded_refs, &decoded_validation_binding_ast/1)
 
-    binary_bindings_header =
+    binary_bindings =
       Enum.map(
         binary_refs,
-        &binary_validation_binding_ast(&1, field_lookup, field_offsets, endian, true)
+        &binary_validation_binding_ast(&1, field_lookup, field_offsets, endian)
       )
 
-    binary_bindings_payload =
-      Enum.map(
-        binary_refs,
-        &binary_validation_binding_ast(&1, field_lookup, field_offsets, endian, false)
-      )
+    validation_width =
+      Enum.reduce(binary_refs, 0, fn field, width ->
+        offset = Map.fetch!(field_offsets, field)
+        size = effective_size(Map.fetch!(field_lookup, field))
+        max(width, offset + size)
+      end)
 
     decoded_acc_ast =
       Enum.reduce(
@@ -5565,13 +5515,21 @@ defmodule GridCodec.Struct.Compiler do
       def validate_binary(binary, opts \\ [])
 
       def validate_binary(binary, opts) when is_binary(binary) do
-        header? = Keyword.get(opts, :header, true)
+        framing =
+          case Keyword.get(opts, :header, true) do
+            false ->
+              case Keyword.get(opts, :__gridcodec_header__) do
+                %{block_length: width} = header when is_integer(width) -> header
+                _ -> false
+              end
 
-        with {:ok, prepared_binary} <- __prepare_validation_binary__(binary, header?),
+            _ ->
+              true
+          end
+
+        with {:ok, prepared_binary} <- __prepare_validation_binary__(binary, framing),
              :ok <-
-               __validation_error_result__(
-                 __collect_binary_validation_errors__(prepared_binary, header?)
-               ) do
+               __validation_error_result__(__collect_binary_validation_errors__(prepared_binary)) do
           :ok
         end
       end
@@ -5602,37 +5560,61 @@ defmodule GridCodec.Struct.Compiler do
       unquote(
         if binary_checks == [] do
           quote do
-            defp __collect_binary_validation_errors__(_binary, _header?), do: []
+            defp __collect_binary_validation_errors__(_binary), do: []
           end
         else
           quote do
-            defp __collect_binary_validation_errors__(binary, true) do
-              unquote_splicing(binary_bindings_header)
-              unquote(binary_acc_ast)
-            end
-
-            defp __collect_binary_validation_errors__(binary, false) do
-              unquote_splicing(binary_bindings_payload)
+            defp __collect_binary_validation_errors__(binary) do
+              unquote_splicing(binary_bindings)
               unquote(binary_acc_ast)
             end
           end
         end
       )
 
-      defp __prepare_validation_binary__(binary, false), do: {:ok, binary}
+      defp __prepare_validation_binary__(binary, false)
+           when byte_size(binary) >= unquote(validation_width),
+           do: {:ok, binary}
+
+      defp __prepare_validation_binary__(_binary, false), do: {:error, :invalid_binary}
 
       defp __prepare_validation_binary__(binary, true) do
-        case GridCodec.Header.decode(binary) do
-          {:ok, header, _payload} ->
-            case validate_header(header) do
-              :ok -> {:ok, binary}
-              {:error, _} = error -> error
-            end
+        case decode_codec_header(binary) do
+          {:ok, %{block_length: width}, payload} ->
+            __prepare_validation_payload__(payload, width)
 
           {:error, _} = error ->
             error
         end
       end
+
+      # Header-stripped payload whose originating header metadata was supplied
+      # through `:__gridcodec_header__`: honor the writer's fixed block width.
+      defp __prepare_validation_binary__(payload, %{block_length: width})
+           when is_integer(width),
+           do: __prepare_validation_payload__(payload, width)
+
+      defp __prepare_validation_payload__(payload, width) when byte_size(payload) < width,
+        do: {:error, :invalid_binary}
+
+      unquote(
+        # Codecs without binary validators read nothing, so they never pad.
+        if validation_width > 0 do
+          quote do
+            defp __prepare_validation_payload__(payload, width)
+                 when width < unquote(validation_width) do
+              fixed = binary_part(payload, 0, width)
+
+              padding =
+                binary_part(unquote(null_fixed_block), width, unquote(validation_width) - width)
+
+              {:ok, <<fixed::binary, padding::binary>>}
+            end
+          end
+        end
+      )
+
+      defp __prepare_validation_payload__(payload, _width), do: {:ok, payload}
 
       unquote(validation_error_result_helpers_ast(validation_active))
 
@@ -6143,6 +6125,7 @@ defmodule GridCodec.Struct.Compiler do
       Decodes only the requested fields from a binary, skipping all others.
 
       Uses compile-time field offsets for O(1) per-field extraction.
+      The header must match the codec's identity and supported version.
       Fields not in the codec are silently ignored.
 
       ## Example
@@ -6155,7 +6138,7 @@ defmodule GridCodec.Struct.Compiler do
       end
 
       def decode_only(binary, fields) when is_binary(binary) and is_list(fields) do
-        case GridCodec.Header.decode(binary) do
+        case decode_codec_header(binary) do
           {:ok, _header, unquote(payload_var)} ->
             result =
               Map.new(fields, fn field ->
@@ -6808,7 +6791,9 @@ defmodule GridCodec.Struct.Compiler do
   # Update + Helpers (extracted for complexity)
   # ============================================================================
 
-  defp generate_update_and_helpers(module, generate_typespec, validation_active) do
+  defp generate_update_and_helpers(module, generate_typespec, validation_active, fields) do
+    string_keys = Map.new(fields, &{Atom.to_string(&1), &1})
+
     quote do
       @doc """
       Updates an existing struct with partial attrs, applying coercion and validation.
@@ -6837,7 +6822,7 @@ defmodule GridCodec.Struct.Compiler do
 
         case __cast__(merged) do
           {:ok, coerced} ->
-            updated = struct(unquote(module), coerced)
+            updated = struct(existing, coerced)
 
             unquote(
               if validation_active do
@@ -6860,9 +6845,13 @@ defmodule GridCodec.Struct.Compiler do
       defp __normalize_keys__(attrs) do
         Enum.reduce(attrs, %{}, fn
           {k, v}, acc when is_binary(k) ->
-            case String.to_existing_atom(k) do
-              atom -> Map.put(acc, atom, v)
-            end
+            key =
+              case :maps.find(k, unquote(Macro.escape(string_keys))) do
+                {:ok, field} -> field
+                :error -> String.to_existing_atom(k)
+              end
+
+            Map.put(acc, key, v)
 
           {k, v}, acc when is_atom(k) ->
             Map.put(acc, k, v)

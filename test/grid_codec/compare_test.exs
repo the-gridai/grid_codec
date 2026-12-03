@@ -24,6 +24,14 @@ defmodule GridCodec.CompareTest do
     end
   end
 
+  defmodule ScaledCompareCodec do
+    use GridCodec.Struct, template_id: 9002
+
+    defcodec do
+      field :amount, {:decimal, scale: 2}, wire_format: :i64
+    end
+  end
+
   describe "GridCodec.compare/5 with value rhs" do
     test "compares integer fields without full decode" do
       require CompareCodec
@@ -80,6 +88,30 @@ defmodule GridCodec.CompareTest do
       assert CompareCodec.compare(high, :price, :>, low, header: false, rhs: :binary)
       refute CompareCodec.compare(low, :price, :>, high, header: false, rhs: :binary)
     end
+  end
+
+  test "codec comparison agrees with fixed-point wire getters in either header mode" do
+    require ScaledCompareCodec
+
+    low = %ScaledCompareCodec{amount: Decimal.new("-1.25")}
+    high = %ScaledCompareCodec{amount: Decimal.new("12.34")}
+
+    assert {:ok, low_payload} = ScaledCompareCodec.encode(low, header: false)
+    assert {:ok, high_payload} = ScaledCompareCodec.encode(high, header: false)
+    assert {:ok, low_wire} = ScaledCompareCodec.encode(low)
+    assert {:ok, high_wire} = ScaledCompareCodec.encode(high)
+
+    assert ScaledCompareCodec.get(high_payload, :amount, header: false) == 1234
+    assert ScaledCompareCodec.compare(high_payload, :amount, :==, 1234, header: false)
+    assert ScaledCompareCodec.compare(high_wire, :amount, :==, 1234)
+
+    assert ScaledCompareCodec.compare(high_payload, :amount, :>, low_payload,
+             header: false,
+             rhs: :binary
+           )
+
+    assert GridCodec.compare_binaries(high_wire, ScaledCompareCodec.field(:amount), :>, low_wire)
+    assert ScaledCompareCodec.compare(high_wire, :amount, :>, low_wire, rhs: :binary)
   end
 
   describe "unsupported field classes" do

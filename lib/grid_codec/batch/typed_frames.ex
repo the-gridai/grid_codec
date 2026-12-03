@@ -33,6 +33,8 @@ defmodule GridCodec.Batch.TypedFrames do
   - **Same O(1) random access** after decode via pre-built offsets
   """
 
+  require GridCodec.Batch.TypedFrames.Wire, as: Wire
+
   @batch_header_size 8
   @frame_header_size 7
 
@@ -60,6 +62,9 @@ defmodule GridCodec.Batch.TypedFrames do
 
   Used by the standalone `TypedFrames` module. For DSL integration, the
   compiler generates inline encoder functions instead.
+
+  Raises `ArgumentError` when an encoded entry payload exceeds 65,535 bytes
+  or the batch body including the count word exceeds 4,294,967,295 bytes.
   """
   @spec encode([struct()], [type_spec()]) :: {:ok, binary()} | {:error, term()}
   def encode(entries, type_specs) do
@@ -72,29 +77,21 @@ defmodule GridCodec.Batch.TypedFrames do
         case Map.fetch(module_to_spec, mod) do
           {:ok, {tag, ^mod, _bl}} ->
             {:ok, payload} = mod.encode(entry, header: false)
-            payload_length = byte_size(payload)
-
-            if payload_length > 65_535 do
-              raise ArgumentError,
-                    "TypedFrames payload length #{payload_length} exceeds u16 max (65535)"
-            end
-
-            frame = <<seq::little-32, tag::8, payload_length::little-16, payload::binary>>
-            {frame, seq + 1}
+            {Wire.frame(seq, tag, payload), seq + 1}
 
           :error ->
             raise ArgumentError, "type #{inspect(mod)} not in any_of set"
         end
       end)
 
-    num_entries = length(entries)
-    frames_bin = IO.iodata_to_binary(iodata)
-    body_size = 4 + byte_size(frames_bin)
-    {:ok, <<body_size::little-32, num_entries::little-32, frames_bin::binary>>}
+    {:ok, Wire.batch(length(entries), iodata)}
   end
 
   @doc """
   Decodes a typed frames binary into a `TypedFrames` struct.
+
+  The declared body must contain the entry count and exactly its frames.
+  Frame decoding stops at the end of that body.
   """
   @spec decode(binary(), [type_spec()]) :: {:ok, t()} | {:error, term()}
   def decode(binary, _type_specs) when byte_size(binary) < @batch_header_size do
@@ -104,25 +101,32 @@ defmodule GridCodec.Batch.TypedFrames do
   def decode(<<body_size::little-32, num_entries::little-32, rest::binary>> = binary, type_specs) do
     frames_size = body_size - 4
 
-    if byte_size(rest) < frames_size do
-      {:error, {:insufficient_data, byte_size(rest), frames_size}}
-    else
-      case build_offsets(rest, num_entries, @batch_header_size, []) do
-        {:ok, offsets} ->
-          tag_to_spec = Map.new(type_specs, fn {tag, _mod, _bl} = spec -> {tag, spec} end)
+    cond do
+      frames_size < 0 ->
+        {:error, {:invalid_body_size, body_size}}
 
-          {:ok,
-           %__MODULE__{
-             binary: binary,
-             num_entries: num_entries,
-             type_specs: type_specs,
-             tag_to_spec: tag_to_spec,
-             frame_offsets: List.to_tuple(offsets)
-           }}
+      byte_size(rest) < frames_size ->
+        {:error, {:insufficient_data, byte_size(rest), frames_size}}
 
-        {:error, _} = err ->
-          err
-      end
+      true ->
+        frames = binary_part(rest, 0, frames_size)
+
+        case build_offsets(frames, num_entries, @batch_header_size, []) do
+          {:ok, offsets} ->
+            tag_to_spec = Map.new(type_specs, fn {tag, _mod, _bl} = spec -> {tag, spec} end)
+
+            {:ok,
+             %__MODULE__{
+               binary: binary,
+               num_entries: num_entries,
+               type_specs: type_specs,
+               tag_to_spec: tag_to_spec,
+               frame_offsets: List.to_tuple(offsets)
+             }}
+
+          {:error, _} = err ->
+            err
+        end
     end
   end
 
@@ -218,7 +222,8 @@ defmodule GridCodec.Batch.TypedFrames do
   def wire_size(%__MODULE__{binary: binary}), do: byte_size(binary)
   def wire_size(binary) when is_binary(binary), do: byte_size(binary)
 
-  defp build_offsets(_rest, 0, _current, acc), do: {:ok, :lists.reverse(acc)}
+  defp build_offsets(<<>>, 0, _current, acc), do: {:ok, :lists.reverse(acc)}
+  defp build_offsets(_rest, 0, _current, _acc), do: {:error, :unexpected_frame_data}
 
   defp build_offsets(
          <<_seq::little-32, _tag::8, payload_length::little-16,

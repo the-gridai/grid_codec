@@ -19,6 +19,7 @@ GridCodec is a high-performance binary codec for BEAM/Elixir with direct field a
 - `profile/` - Production profiling tools (Docker-based)
 - `test/` - Test suite
 - `docs/` - Design documentation
+- `proofs/lynx/` - Lynx (Lean 4) formal verification of compiled codec code; ledger in `docs/verification-coverage.md`
 
 ## Performance Profiling
 
@@ -426,6 +427,31 @@ mix test   # grep for warning: — should be empty
 
 **Elixir 1.20 upgrade notes** (gradual types, dead generated clauses, `getter_returns_binary?/0`,
 bitstring `^pin` in tests): see [`docs/elixir-1.20-upgrade/`](docs/elixir-1.20-upgrade/README.md).
+
+## Formal Verification (Lynx)
+
+`proofs/lynx` is a separate Mix project that uses
+[Lynx](https://github.com/josevalim/lynx) to prove laws about GridCodec's
+**compiled** code in Lean 4. It needs Elixir 1.21.0-rc.0, OTP 29.0.1 and
+`elan` (Lean 4.36.0 from `proofs/lynx/lean-toolchain`); CI runs it as
+**Lynx Proofs**.
+
+```bash
+cd proofs/lynx
+mix deps.get --only test
+mix test test/header_test.exs                    # iterate (cached)
+LYNX_CACHE=0 mix test && elixir coverage.exs     # audit, as CI does
+```
+
+- `docs/verification-coverage.md` is the 52-contract ledger (Proved / Partial /
+  Open); `coverage.exs` validates it.
+- Fixture codecs: `proofs/lynx/test/support/`. Shared Lean lemmas:
+  `proofs/lynx/test/lean/GridCodecProofs.lean`. Long proofs: `test/*_lean/`.
+- Changes to `lib/grid_codec/struct/compiler.ex`, `header.ex`, types, groups or
+  typed frames can break proofs even when runtime tests pass. Read
+  `.cursor/skills/formal-verification/SKILL.md` before reshaping generated code.
+- Lynx investigations and upstream drafts stay local in
+  `proofs/lynx/issues/` (git-excluded) and are not part of GridCodec PRs.
 
 ## Benchmarks
 
