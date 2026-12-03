@@ -722,6 +722,14 @@ defmodule GridCodec do
   This approach is slower than the direct `MyCodec.get(binary, :field)` macro
   due to runtime type dispatch. For maximum performance in hot paths, use
   the `get` or `match` macros with `require`.
+
+  ## Older writers
+
+  The field spec carries the offset in the codec's current layout, and the
+  header's `block_length` is not checked. A field added after an older writer's
+  version reads the bytes that follow that writer's fixed block, not `nil`.
+  `compare/5` reads fields the same way. Use `decode/1` for binaries that may
+  come from an older version.
   """
   @spec get(binary(), {module(), non_neg_integer(), :little | :big}) :: term()
   def get(binary, {type_module, offset, endian}) when is_binary(binary) do

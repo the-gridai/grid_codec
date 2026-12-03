@@ -3701,6 +3701,15 @@ defmodule GridCodec.Struct.Compiler do
         same code as `copy: false` — no extra allocation. Use only when you need
         to release the original refc binary while keeping the field value.
 
+      ## Older writers
+
+      Direct access reads each field at its offset in this codec's current
+      fixed-block layout. It does not check the header's `block_length`. For a
+      binary from an older writer whose fixed block is shorter, a field added
+      since then reads whatever follows that writer's block (variable data or a
+      group header), not `nil`. Use `decode/1` when binaries may come from an
+      older version; it fills fields the writer did not have.
+
       ## Examples
 
           require #{inspect(__MODULE__)}
@@ -3852,6 +3861,15 @@ defmodule GridCodec.Struct.Compiler do
 
       - `:header` - Binary includes header (default: `true`)
       - `:rhs` - `:value` (default) or `:binary` to compare against same field in rhs binary
+
+      ## Older writers
+
+      Direct access reads each field at its offset in this codec's current
+      fixed-block layout. It does not check the header's `block_length`. For a
+      binary from an older writer whose fixed block is shorter, a field added
+      since then reads whatever follows that writer's block (variable data or a
+      group header), not `nil`. Use `decode/1` when binaries may come from an
+      older version; it fills fields the writer did not have.
 
       ## Examples
 
@@ -4023,6 +4041,15 @@ defmodule GridCodec.Struct.Compiler do
 
           # Matches when price is encoded as null sentinel
           #{inspect(__MODULE__)}.match(price: nil)
+
+      ## Older writers
+
+      Direct access reads each field at its offset in this codec's current
+      fixed-block layout. It does not check the header's `block_length`. For a
+      binary from an older writer whose fixed block is shorter, a field added
+      since then reads whatever follows that writer's block (variable data or a
+      group header), not `nil`. Use `decode/1` when binaries may come from an
+      older version; it fills fields the writer did not have.
 
       ## Examples
 

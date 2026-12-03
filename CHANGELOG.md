@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- **Direct field access and older writers** — `get`, `compare`, `match`,
+  `GridCodec.get/2`, `GridCodec.compare/5` and `GridCodec.BinaryInspector`
+  now document that they read fixed fields at the reading codec's current
+  offsets without checking the header's `block_length`. A field added after an
+  older writer's version reads the bytes after that writer's fixed block rather
+  than `nil`; use `decode` for binaries that may come from older versions. The
+  behavior is pinned by a test and described in `docs/schema-evolution.md`
+  (#38).
+
 ### Fixed
 
 - **Transcoder module load order** — `use GridCodec.Transcoder` compiles its

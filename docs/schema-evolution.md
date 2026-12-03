@@ -79,6 +79,21 @@ an older binary:
 
 This happens automatically. No custom migration code is needed.
 
+### Direct field access assumes the current layout
+
+Only `decode` uses the header's `block_length`. The direct-access paths —
+`MyCodec.get/3`, `MyCodec.compare/5`, `MyCodec.match/2`, `GridCodec.get/2`,
+`GridCodec.compare/5`, `defmatch` predicates, `GridCodec.Transcoder` field reads
+and `GridCodec.BinaryInspector` — read each fixed field at its offset in the
+reading codec's current layout, without a header check. That keeps them to a
+single binary match.
+
+For a binary from an older writer with a shorter fixed block, a field added
+since then is read from the bytes after that writer's block (variable data or a
+group header) and does not come back as `nil`. If a consumer can receive older
+binaries, `decode` them, or only access fields that every writer version has.
+Binary validation (`validate_binary/1`) does check `block_length`.
+
 ## The `:since` Option
 
 Mark fields that were added after the initial schema version:
