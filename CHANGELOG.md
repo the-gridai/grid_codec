@@ -15,7 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   no longer fails with a missing `__match_meta__/0` error. One compiled before
   its target no longer skips `target.new_binary/1` under `validate: :target`
   or `:both`. Source validation no longer passes invalid input when the source
-  module has not been loaded yet (#37).
+  module has not been loaded yet. `use GridCodec.Dispatch` and `defmatch` also
+  compile their codecs first, so they no longer fail when compiled before them
+  (#37).
 - **Bitset padding for absent fields** — bitsets now report `null_value/0` as
   `0`, the empty set that `nil` already encodes to. A bitset field appended in
   a later version, or appended to a group entry, previously read every

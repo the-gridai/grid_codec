@@ -171,7 +171,7 @@ defmodule GridCodec.Transcoder do
       raise CompileError,
         description:
           "Source #{inspect(source_mod)} does not export __match_meta__/0. " <>
-            "Ensure it uses GridCodec.Struct and is compiled first."
+            "Ensure it uses GridCodec.Struct."
     end
 
     meta = source_mod.__match_meta__()

@@ -324,6 +324,16 @@ defmodule GridCodec.TranscoderTest do
                {:ok, {:validated, %{lower: 1, upper: 2}}}
     end
 
+    test "dispatch and defmatch compiled before their codec use it" do
+      {:ok, wire} =
+        GridCodec.LoadOrder.Source.encode(%GridCodec.LoadOrder.Source{lower: 1, upper: 2})
+
+      assert {:ok, %GridCodec.LoadOrder.Source{lower: 1, upper: 2}, GridCodec.LoadOrder.Source} =
+               GridCodec.LoadOrder.Dispatch.decode(wire)
+
+      assert GridCodec.LoadOrder.Matches.lower_one?(wire)
+    end
+
     test "source validation runs even when the source module is not loaded" do
       {:ok, wire} =
         GridCodec.LoadOrder.Source.encode(%GridCodec.LoadOrder.Source{lower: 1, upper: 2})

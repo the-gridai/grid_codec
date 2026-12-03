@@ -238,11 +238,14 @@ defmodule GridCodec.Match do
 
   @doc false
   def validate_codec!(mod) do
+    # function_exported?/3 only sees loaded modules, so compile the codec first.
+    Code.ensure_compiled!(mod)
+
     unless function_exported?(mod, :__match_meta__, 0) do
       raise CompileError,
         description:
           "#{inspect(mod)} does not export __match_meta__/0. " <>
-            "Ensure it uses GridCodec.Struct and is compiled before this module."
+            "Ensure it uses GridCodec.Struct."
     end
   end
 

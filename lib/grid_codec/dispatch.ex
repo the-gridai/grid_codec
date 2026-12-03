@@ -147,6 +147,10 @@ defmodule GridCodec.Dispatch do
       dispatch_table =
         codec_modules
         |> Enum.map(fn module ->
+          # function_exported?/3 only sees loaded modules, so compile the codec
+          # first. Otherwise the check depends on compilation order.
+          Code.ensure_compiled!(module)
+
           # Validate module exports required functions
           unless function_exported?(module, :__template_id__, 0) do
             raise CompileError,
