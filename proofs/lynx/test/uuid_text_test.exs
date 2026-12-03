@@ -2,7 +2,33 @@ defmodule GridCodec.Lynx.UuidTextTest do
   use ExUnit.Case
   use Lynx.Case
 
-  alias GridCodec.Types.UUIDString
+  alias GridCodec.Types.{UUID, UUIDString}
+
+  input = Macro.var(:input, __MODULE__)
+  offset = Macro.var(:offset, __MODULE__)
+  raw_getter = UUID.getter_ast({:^, [], [offset]}, :little, input)
+  text_getter = UUIDString.getter_ast({:^, [], [offset]}, :little, input)
+
+  # The getters compiled into codecs for a UUID field at `offset`.
+  defp raw_get(unquote(input), unquote(offset)), do: unquote(raw_getter)
+  defp text_get(unquote(input), unquote(offset)), do: unquote(text_getter)
+
+  defp complete_field?(input, offset) do
+    is_binary(input) and is_integer(offset) and offset >= 0 and offset + 16 <= byte_size(input)
+  end
+
+  # The 16 bytes at `offset`, or nil when they are all zero.
+  defp raw_reference(input, offset) do
+    field = binary_part(input, offset, 16)
+    if field == <<0::128>>, do: nil, else: field
+  end
+
+  defp text_reference(input, offset) do
+    case raw_reference(input, offset) do
+      nil -> nil
+      field -> UUIDString.format_uuid(field)
+    end
+  end
 
   # A lowercase hexadecimal digit.
   def digit(n) when n < 10, do: ?0 + n
@@ -19,6 +45,18 @@ defmodule GridCodec.Lynx.UuidTextTest do
 
   defp dashed(<<a::binary-8, b::binary-4, c::binary-4, d::binary-4, e::binary-12>>),
     do: Enum.join([a, b, c, d, e], "-")
+
+  test "the getters agree with the references on the BEAM" do
+    uuid =
+      <<0x55, 0x0E, 0x84, 0, 0xE2, 0x9B, 0x41, 0xD4, 0xA7, 0x16, 0x44, 0x66, 0x55, 0x44, 0, 0>>
+
+    for input <- [<<9, uuid::binary, 7>>, <<9, 0::128, 7>>], endian <- [:little, :big] do
+      assert UUID.get_value(input, 1, endian) === raw_reference(input, 1)
+      assert raw_get(input, 1) === raw_reference(input, 1)
+      assert UUIDString.get_value(input, 1, endian) === text_reference(input, 1)
+      assert text_get(input, 1) === text_reference(input, 1)
+    end
+  end
 
   laws "UUID text", options: [maxRecDepth: 8192] do
     prelude "lean"
@@ -141,5 +179,33 @@ defmodule GridCodec.Lynx.UuidTextTest do
           GridCodecProofs.UuidText.bind_ok, Lynx.Term.Bitstring.append_bits, Lynx.Except.ok_bind]
         exact Erlang.erlang.«=:=/2_self» _
         """
+
+    law raw_uuid_getters_return_the_field_or_nil(input, offset, endian),
+      requires: complete_field?(input, offset),
+      expects:
+        UUID.get_value(input, offset, endian) === raw_reference(input, offset) and
+          raw_get(input, offset) === raw_reference(input, offset),
+      proof: ~LEAN"""
+      obtain ⟨bytes, index, rfl, rfl, fits⟩ :=
+        GridCodecProofs.UuidText.completeField input offset requires
+      obtain ⟨value, reference⟩ := GridCodecProofs.UuidText.rawReference bytes index fits
+      simp [«raw_uuid_getters_return_the_field_or_nil:ensures/3»,
+        GridCodecProofs.UuidText.rawValue bytes index endian fits,
+        GridCodecProofs.UuidText.rawGet bytes index fits, reference, Erlang.erlang.«=:=/2_self»]
+      """
+
+    law text_uuid_getters_format_the_field_or_return_nil(input, offset, endian),
+      requires: complete_field?(input, offset),
+      expects:
+        UUIDString.get_value(input, offset, endian) === text_reference(input, offset) and
+          text_get(input, offset) === text_reference(input, offset),
+      proof: ~LEAN"""
+      obtain ⟨bytes, index, rfl, rfl, fits⟩ :=
+        GridCodecProofs.UuidText.completeField input offset requires
+      obtain ⟨value, reference⟩ := GridCodecProofs.UuidText.textReference bytes index fits
+      simp [«text_uuid_getters_format_the_field_or_return_nil:ensures/3»,
+        GridCodecProofs.UuidText.textValue bytes index endian fits,
+        GridCodecProofs.UuidText.textGet bytes index fits, reference, Erlang.erlang.«=:=/2_self»]
+      """
   end
 end

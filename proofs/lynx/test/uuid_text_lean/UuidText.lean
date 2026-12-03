@@ -10,6 +10,7 @@ namespace GridCodecProofs.UuidText
 
 open Lynx
 open Lynx.Term.Bitstring
+open GridCodecProofs
 open Elixir.GridCodec.Lynx.UuidTextTest
 
 /-- A term accepted as a nibble is a natural number below 16. -/
@@ -82,5 +83,183 @@ theorem digitEq (n : Nat) : «digit/1» (.integer n) = .ok (.integer (hexDigit n
   unfold hexDigit
   by_cases h : (n : Int) < 10 <;>
     simp [«digit/1», h] <;> omega
+
+/-! ## Getters -/
+
+theorem completeField (input offset : Term)
+    (valid : «complete_field?/2» input offset = .ok Term.true) :
+    ∃ (bytes : List UInt8) (index : Nat),
+      input = wireBytes bytes ∧ offset = .integer index ∧ index + 16 ≤ bytes.length := by
+  cases input <;> simp [«complete_field?/2», Erlang.erlang.«is_binary/1»] at valid
+  rename_i storage last proof
+  have aligned : last = 0 := by
+    by_cases same : last = 0
+    · exact same
+    · simp [same] at valid
+  subst last
+  cases offset <;> simp [Erlang.erlang.«is_integer/1»] at valid
+  rename_i index
+  rcases storage with ⟨⟨bytes⟩⟩
+  have bounds : 0 ≤ index ∧ index + 16 ≤ (bytes.length : Int) := by
+    by_cases start : 0 ≤ index <;>
+      simp [start, Erlang.erlang.«byte_size/1», ByteArray.size] at valid ⊢ <;>
+      exact valid
+  obtain ⟨index, rfl⟩ := Int.eq_ofNat_of_zero_le bounds.1
+  exact ⟨bytes, index, rfl, rfl, by omega⟩
+
+theorem rawGet (bytes : List UInt8) (index : Nat) (fits : index + 16 ≤ bytes.length) :
+    «raw_get/2» (wireBytes bytes) (.integer index) =
+      «raw_reference/2» (wireBytes bytes) (.integer index) := by
+  have skipped := matchBinary_wireBytes bytes index (by omega)
+  have selected := matchBinary_wireBytes (bytes.drop index) 16 (by simp; omega)
+  have part := binaryPart_wireBytes bytes index 16 fits
+  simp only [Int.cast_ofNat_Int] at selected part
+  simp only [«raw_get/2», «raw_reference/2», skipped, selected, part, extract_some,
+    matchTail_wireBytes, Lynx.Except.ok_bind]
+
+theorem rawValue (bytes : List UInt8) (index : Nat) (endian : Term)
+    (fits : index + 16 ≤ bytes.length) :
+    Elixir.GridCodec.Types.UUID.«get_value/3» (wireBytes bytes) (.integer index) endian =
+      «raw_reference/2» (wireBytes bytes) (.integer index) := by
+  have skipped := matchBinary_wireBytes bytes index (by omega)
+  have selected := matchBinary_wireBytes (bytes.drop index) 16 (by simp; omega)
+  have part := binaryPart_wireBytes bytes index 16 fits
+  simp only [Int.cast_ofNat_Int] at selected part
+  have tail := matchTail_wireBytes ((bytes.drop index).drop 16)
+  dsimp only [wireBytes] at skipped selected part tail ⊢
+  simp only [Elixir.GridCodec.Types.UUID.«get_value/3», «raw_reference/2», skipped, selected,
+    part, extract_some, tail, Lynx.Except.ok_bind]
+  rfl
+
+/-- Erlang equality always answers with a boolean. -/
+theorem equalBool (a b : Term) :
+    ∃ p : Bool, Erlang.erlang.«==/2» a b = .ok (if p then Term.true else Term.false) :=
+  ⟨_, rfl⟩
+
+theorem rawReference (bytes : List UInt8) (index : Nat) (fits : index + 16 ≤ bytes.length) :
+    ∃ value, «raw_reference/2» (wireBytes bytes) (.integer index) = .ok value := by
+  have part := binaryPart_wireBytes bytes index 16 fits
+  simp only [Int.cast_ofNat_Int] at part
+  obtain ⟨p, equal⟩ := equalBool (wireBytes ((bytes.drop index).take 16))
+    (.bitstring ⟨#[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]⟩ 0 (valid_aligned _))
+  simp only [«raw_reference/2», part, Lynx.Except.ok_bind, equal]
+  cases p <;> simp [Term.true, Term.false]
+
+theorem textGet (bytes : List UInt8) (index : Nat) (fits : index + 16 ≤ bytes.length) :
+    «text_get/2» (wireBytes bytes) (.integer index) =
+      «text_reference/2» (wireBytes bytes) (.integer index) := by
+  have skipped := matchBinary_wireBytes bytes index (by omega)
+  have selected := matchBinary_wireBytes (bytes.drop index) 16 (by simp; omega)
+  have part := binaryPart_wireBytes bytes index 16 fits
+  simp only [Int.cast_ofNat_Int] at selected part
+  obtain ⟨p, equal⟩ := equalBool (wireBytes ((bytes.drop index).take 16))
+    (.bitstring ⟨#[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]⟩ 0 (valid_aligned _))
+  simp only [«text_get/2», «text_reference/2», «raw_reference/2», skipped, selected, part,
+    extract_some, matchTail_wireBytes, Lynx.Except.ok_bind, equal]
+  cases p <;> simp [Term.true, Term.false, wireBytes]
+
+theorem textValue (bytes : List UInt8) (index : Nat) (endian : Term)
+    (fits : index + 16 ≤ bytes.length) :
+    Elixir.GridCodec.Types.UUIDString.«get_value/3» (wireBytes bytes) (.integer index) endian =
+      «text_get/2» (wireBytes bytes) (.integer index) := by
+  have skipped := matchBinary_wireBytes bytes index (by omega)
+  have selected := matchBinary_wireBytes (bytes.drop index) 16 (by simp; omega)
+  simp only [Int.cast_ofNat_Int] at selected
+  have tail := matchTail_wireBytes ((bytes.drop index).drop 16)
+  obtain ⟨p, equal⟩ := equalBool (wireBytes ((bytes.drop index).take 16))
+    (.bitstring ⟨#[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]⟩ 0 (valid_aligned _))
+  simp only [«text_get/2», skipped, selected, extract_some, tail, Lynx.Except.ok_bind, equal]
+  dsimp only [wireBytes] at skipped selected tail equal ⊢
+  simp only [Elixir.GridCodec.Types.UUIDString.«get_value/3», skipped, selected, extract_some, tail,
+    Lynx.Except.ok_bind, equal]
+  cases p
+  · simp only [Term.false]
+    rfl
+  · rfl
+
+/-- A binary is the concatenation of its bytes' big-endian bits. -/
+theorem bytesBits : ∀ bytes : List UInt8,
+    wireBytes bytes = ofBits (bytes.flatMap fun b => integerBits b.toNat 8 false)
+  | [] => rfl
+  | b :: rest => by
+    have single : (Term.bitstring ⟨#[b]⟩ 0 (valid_aligned _) : Term) =
+        ofBits (integerBits b.toNat 8 false) := by
+      have built := integerSegment_byte b
+      have bits := integerSegment_bits (b.toNat : Int) 8
+      simp only [Int.cast_ofNat_Int] at bits
+      rw [bits] at built
+      injection built with same
+      exact same.symm
+    have joined : append (ofBits (integerBits b.toNat 8 false)) (wireBytes rest) =
+        .ok (wireBytes (b :: rest)) := by
+      rw [← single]
+      exact append_bytes [b] rest
+    rw [bytesBits rest, append_bits] at joined
+    injection joined with same
+    rw [← same, List.flatMap_cons]
+
+private theorem splitByteFin : ∀ n : Fin 256,
+    integerBits (n.val : Int) 8 false =
+      integerBits ((n.val / 16 : Nat) : Int) 4 false ++ integerBits ((n.val % 16 : Nat) : Int) 4 false := by
+  decide +kernel
+
+/-- A byte's bits are its high nibble followed by its low nibble. -/
+theorem splitByte (b : UInt8) :
+    integerBits (b.toNat : Int) 8 false =
+      integerBits ((b.toNat / 16 : Nat) : Int) 4 false ++
+        integerBits ((b.toNat % 16 : Nat) : Int) 4 false :=
+  splitByteFin ⟨b.toNat, b.toNat_lt⟩
+
+theorem extractHigh {β : Type} (b : UInt8) (rest : List Bool)
+    (found : Term → Term → β) (missing : Unit → β) :
+    extract (matchInteger (ofBits (integerBits ((b.toNat / 16 : Nat) : Int) 4 false ++ rest))
+      (.integer 4) 1 false false) found missing =
+      found (.integer ((b.toNat / 16 : Nat) : Int)) (ofBits rest) :=
+  extractNibble _ (by have := b.toNat_lt; omega) rest found missing
+
+theorem extractLow {β : Type} (b : UInt8) (rest : List Bool)
+    (found : Term → Term → β) (missing : Unit → β) :
+    extract (matchInteger (ofBits (integerBits ((b.toNat % 16 : Nat) : Int) 4 false ++ rest))
+      (.integer 4) 1 false false) found missing =
+      found (.integer ((b.toNat % 16 : Nat) : Int)) (ofBits rest) :=
+  extractNibble _ (Nat.mod_lt _ (by omega)) rest found missing
+
+theorem extractLastLow {β : Type} (b : UInt8)
+    (found : Term → Term → β) (missing : Unit → β) :
+    extract (matchInteger (ofBits (integerBits ((b.toNat % 16 : Nat) : Int) 4 false))
+      (.integer 4) 1 false false) found missing =
+      found (.integer ((b.toNat % 16 : Nat) : Int)) (ofBits []) :=
+  extractLastNibble _ (Nat.mod_lt _ (by omega)) found missing
+
+theorem sixteen {α : Type} : ∀ l : List α, l.length = 16 →
+    ∃ b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16, l = [b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16]
+  | [b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16], _ => ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, rfl⟩
+
+/-- The formatter accepts every 16-byte field. -/
+theorem formatTotal (field : List UInt8) (size : field.length = 16) :
+    ∃ text, Elixir.GridCodec.Types.UUIDString.«format_uuid/1» (wireBytes field) = .ok text := by
+  obtain ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, rfl⟩ := sixteen field size
+  rw [bytesBits]
+  simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil]
+  simp only [splitByte, List.append_assoc]
+  simp only [Elixir.GridCodec.Types.UUIDString.«format_uuid/1», extractHigh b1, extractLow b1, extractHigh b2, extractLow b2, extractHigh b3, extractLow b3, extractHigh b4, extractLow b4, extractHigh b5, extractLow b5, extractHigh b6, extractLow b6, extractHigh b7, extractLow b7, extractHigh b8, extractLow b8, extractHigh b9, extractLow b9, extractHigh b10, extractLow b10, extractHigh b11, extractLow b11, extractHigh b12, extractLow b12, extractHigh b13, extractLow b13, extractHigh b14, extractLow b14, extractHigh b15, extractLow b15, extractHigh b16, extractLastLow b16,
+    endOfBits]
+  simp only [hexBlock, segment8, bind_ok, append_bits, Lynx.Except.ok_bind]
+  exact ⟨_, rfl⟩
+
+theorem textReference (bytes : List UInt8) (index : Nat) (fits : index + 16 ≤ bytes.length) :
+    ∃ value, «text_reference/2» (wireBytes bytes) (.integer index) = .ok value := by
+  have part := binaryPart_wireBytes bytes index 16 fits
+  simp only [Int.cast_ofNat_Int] at part
+  obtain ⟨p, equal⟩ := equalBool (wireBytes ((bytes.drop index).take 16))
+    (.bitstring ⟨#[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]⟩ 0 (valid_aligned _))
+  obtain ⟨text, formatted⟩ := formatTotal ((bytes.drop index).take 16) (by simp; omega)
+  simp only [«text_reference/2», «raw_reference/2», part, Lynx.Except.ok_bind, equal]
+  cases p
+  · simp only [Term.false, Bool.false_eq_true, ↓reduceIte, Lynx.Except.pure_eq_ok,
+      Lynx.Except.ok_bind]
+    dsimp only [wireBytes] at formatted ⊢
+    exact ⟨text, formatted⟩
+  · simp [Term.true]
 
 end GridCodecProofs.UuidText
