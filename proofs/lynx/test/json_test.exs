@@ -72,7 +72,8 @@ defmodule GridCodec.Lynx.JsonTest do
           GridCodecProofs.Json.fromMap k pairs _ _ count enabled byDefault readCount readEnabled,
           GridCodecProofs.Json.fromMap k pairs _ _ count enabled given readCount readEnabled,
           «built/1», readCount, readEnabled, Lynx.Except.ok_bind, Lynx.Except.pure_eq_ok]
-        simp only [GridCodecProofs.Json.tuples]
+        simp (disch := (simp only [GridCodecProofs.Json.expected]; map_lookups)) only
+          [GridCodecProofs.Json.tuples]
         rfl
       all_goals simp [«maps_build_the_struct_their_fields_name:requires/2», Erlang.erlang.«is_map/1»,
         Lynx.Term.true] at requires
@@ -112,11 +113,7 @@ defmodule GridCodec.Lynx.JsonTest do
         simp only [schema, Lynx.Except.ok_bind]
         simp [called, Elixir.GridCodec.Lynx.JsonEcho.«decode/1», Erlang.erlang.«==/2»]
         split
-        · have keys (count : Lynx.Term) : Lynx.Term.getMapKeys [.atom "__struct__"]
-              (.map [(.atom "enabled", .atom "true"), (.atom "count", count),
-                (.atom "__struct__", .atom "Elixir.GridCodec.Lynx.JsonEcho")]) =
-                [.atom "Elixir.GridCodec.Lynx.JsonEcho"] := rfl
-          simp [«plain/1», Elixir.Map.«from_struct/1», keys, Erlang.erlang.«is_atom/1»,
+        · simp [«plain/1», Elixir.Map.«from_struct/1», Lynx.Term.getMapKeys, Erlang.erlang.«is_atom/1»,
             Erlang.maps.«remove/2»]
         · simp [«plain/1»]
         · rename_i notFalse notTrue

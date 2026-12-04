@@ -261,12 +261,6 @@ private theorem limitPrefix :
     integerSegment (.integer 13327092890432802983799810026965321301207983739757425222757935136)
       (.integer 216) 1 false = .ok (wireBytes " exceeds char array length ".toUTF8.data.toList) := by cbv
 
-private theorem argumentErrorFields (message : Term) :
-    Term.getMapKeys [.atom "__struct__", .atom "message"]
-        (.map [(.atom "message", message), (.atom "__exception__", .atom "true"),
-          (.atom "__struct__", .atom "Elixir.ArgumentError")]) =
-      [.atom "Elixir.ArgumentError", message] := rfl
-
 theorem overflowWriters (data size : Term)
     (valid : «char_array_strict_writers_reject_every_oversized_field:requires/2» data size = .ok Term.true) :
     «char_array_strict_writers_reject_every_oversized_field:ensures/2» data size = .ok Term.true := by
@@ -298,7 +292,7 @@ theorem overflowWriters (data size : Term)
     simp only [Term.getMapKeys_single, lookup, Option.toList]
     simp [wireBytes, size, notEqual, notShort, Lynx.Except.tryWith, Lynx.Exception.classTerm,
       Lynx.Exception.reason]
-    simp [decimalSegment, sizePrefix, limitPrefix, byteSegment, appendBytes, argumentErrorFields,
+    simp [decimalSegment, sizePrefix, limitPrefix, byteSegment, appendBytes, Term.getMapKeys,
       Except.bind]
 
 end GridCodecProofs.CharArrayWriters

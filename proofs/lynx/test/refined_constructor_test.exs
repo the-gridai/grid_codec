@@ -16,6 +16,10 @@ defmodule GridCodec.Lynx.RefinedConstructorTest do
        ),
        do: {code, module, field, type, value, why}
 
+  # The record the update law starts from. A named helper lets the proofs take
+  # it from the translation instead of restating its map.
+  defp existing(cache), do: %ConstructedRefinedOctet{value: 7, cache: cache}
+
   defp reference(value, cache) do
     if is_integer(value) and value >= 128 do
       {:cast_error, ConstructedRefinedOctet, :value, LowOctet, value, "must be below 128"}
@@ -56,7 +60,7 @@ defmodule GridCodec.Lynx.RefinedConstructorTest do
       requires: is_nil(value) or (is_integer(value) and value >= 0 and value <= 255),
       expects:
         (
-          existing = %ConstructedRefinedOctet{value: 7, cache: cache}
+          existing = existing(cache)
 
           observed(ConstructedRefinedOctet.update(existing, %{value: value})) ===
             reference(value, cache) and

@@ -53,22 +53,43 @@ def tooShort (input : List UInt8) : List UInt8 :=
   text "Framed group binary too short: " ++
     (digits input.length ++ text " bytes, need at least 4")
 
-def argumentErrorMap (message : List UInt8) : Term :=
-  .map [
-    (.atom "message", wireBytes message),
-    (.atom "__exception__", .atom "true"),
-    (.atom "__struct__", .atom "Elixir.ArgumentError"),
-    (.atom "message", wireBytes [97, 114, 103, 117, 109, 101, 110, 116, 32, 101, 114, 114, 111, 114])]
+/-- The fields `ArgumentError` defaults to, taken from its translated
+`__struct__/1` so no proof restates the order of its entries. -/
+def argumentErrorDefaults : List (Term × Term) :=
+  match Elixir.ArgumentError.«__struct__/1» (Dispatcher.ofTable Erlang.program.fun_table 1) .nil with
+  | .ok (.map entries) => entries
+  | _ => []
 
+/-- `ArgumentError.exception/1` puts the message into the defaults. -/
+def argumentErrorMap (message : List UInt8) : Term :=
+  .map (Lynx.Term.mapPut (.atom "message") (wireBytes message) argumentErrorDefaults)
+
+/-- The generated exception constructor follows the keyword-list reduction on a binary message. -/
 theorem argumentError_message (depth : Nat) (message : List UInt8) :
     Elixir.ArgumentError.«exception/1» (Dispatcher.ofTable Erlang.program.fun_table (depth + 1))
         (wireBytes message) = .ok (argumentErrorMap message) := by
-  simp [argumentErrorMap, wireBytes, Elixir.ArgumentError.«exception/1»,
+  simp [argumentErrorMap, argumentErrorDefaults, wireBytes, Elixir.ArgumentError.«exception/1»,
     Elixir.ArgumentError.«__struct__/1», Elixir.Enum.«reduce/3»,
     Elixir.Enum.«-reduce/3-lists^foldl/2-/3».eq_def,
     Erlang.program.«Elixir.ArgumentError:-__struct__/1-fun-0-/2».pure,
     Elixir.ArgumentError.«-__struct__/1-fun-0-/2», Erlang.erlang.«is_list/1»,
-    Erlang.erlang.«is_map/1», Erlang.erlang.«is_function/2», Erlang.maps.«update/3», Term.list]
+    Erlang.erlang.«is_map/1», Erlang.erlang.«is_function/2», Erlang.maps.«update/3», Lynx.Term.mapPut, Lynx.Term.list]
+
+/-- Reading fields of the exception sees its bindings, whatever their order. -/
+theorem argumentError_keys (message : List UInt8) (keys : List Term) :
+    Lynx.Term.getMapKeys keys (argumentErrorMap message) =
+      Lynx.Term.getMapKeys keys (.map (GridCodecProofs.argumentErrorBindings (wireBytes message))) :=
+  GridCodecProofs.keysOf _ _ (by
+    intro q
+    simp only [argumentErrorMap, argumentErrorDefaults, GridCodecProofs.argumentErrorBindings]
+    simp [Elixir.ArgumentError.«__struct__/1», Elixir.Enum.«reduce/3»,
+    Elixir.Enum.«-reduce/3-lists^foldl/2-/3».eq_def,
+    Erlang.program.«Elixir.ArgumentError:-__struct__/1-fun-0-/2».pure,
+    Elixir.ArgumentError.«-__struct__/1-fun-0-/2», Erlang.erlang.«is_list/1»,
+    Erlang.erlang.«is_map/1», Erlang.erlang.«is_function/2», Erlang.maps.«update/3», Lynx.Term.mapPut, Lynx.Term.list, Lynx.Term.mapLookup_mapPut, GridCodecProofs.lookup_cons,
+      GridCodecProofs.lookup_nil]
+    repeat' split
+    all_goals first | (simp_all; done) | rfl | (simp_all; rfl)) keys
 
 theorem toString_integer (n : Int) :
     Elixir.String.Chars.«to_string/1» (.integer n) = .ok (wireBytes (digits n)) := rfl
@@ -277,7 +298,7 @@ theorem outcome_spec (depth : Nat) (input : List UInt8) :
       Elixir.GridCodec.Group.«parse_framed_with_rest!/2», expected, tooShort,
       shortInteger,
       extract_none, byteSize_wireBytes, toString_integer, segment, join, shortPrefix, shortEnd,
-      argumentError_message, Lynx.Except.tryWith, argumentErrorMap, Exception.classTerm,
+      argumentError_message, Lynx.Except.tryWith, ↓argumentError_keys, GridCodecProofs.argumentErrorBindings, Exception.classTerm,
       Exception.reason, Term.getMapKeys, Except.bind]
     done
   have count : ((a.toNat : Int) + 256 * b.toNat + 65536 * c.toNat + 16777216 * d.toNat) =
@@ -289,7 +310,7 @@ theorem outcome_spec (depth : Nat) (input : List UInt8) :
   simp only [Term.list] at walked
   simp only [Lynx.Except.pure_eq_ok, Lynx.Except.ok_bind, walked]
   cases walked : walk (u32 a b c d) body <;>
-    simp [walked, implResult, referenceResult, expected, Lynx.Except.tryWith, argumentErrorMap,
+    simp [walked, implResult, referenceResult, expected, Lynx.Except.tryWith, ↓argumentError_keys, GridCodecProofs.argumentErrorBindings,
       Exception.classTerm, Exception.reason, Term.getMapKeys]
 
 theorem reference_spec (input : List UInt8) :

@@ -44,25 +44,29 @@ def added (rule : Term) : Bool :=
   isAtom rule "DOC_ENUM_VALUE_DOC_ADDED" || isAtom rule "DOC_GROUP_FIELD_DOC_ADDED" ||
     isAtom rule "DOC_GROUP_DOC_ADDED" || isAtom rule "DOC_FIELD_DOC_ADDED"
 
-def docsTable : Term :=
-  .map
-    [(.atom "DOC_GROUP_FIELD_DOC_REMOVED", .atom "warning"),
-      (.atom "DOC_GROUP_FIELD_DOC_CHANGED", .atom "warning"),
-      (.atom "DOC_GROUP_DOC_REMOVED", .atom "warning"),
-      (.atom "DOC_GROUP_DOC_CHANGED", .atom "warning"),
-      (.atom "DOC_FIELD_DOC_REMOVED", .atom "warning"),
-      (.atom "DOC_ENUM_VALUE_DOC_REMOVED", .atom "warning"),
-      (.atom "DOC_ENUM_VALUE_DOC_CHANGED", .atom "warning"),
-      (.atom "DOC_FIELD_DOC_CHANGED", .atom "warning"),
-      (.atom "DOC_ENUM_VALUE_DOC_ADDED", .atom "info"),
-      (.atom "DOC_GROUP_FIELD_DOC_ADDED", .atom "info"),
+/-- What the documentation severity table binds. Proofs read the table the
+translation builds through lookups, so the order here is not a claim about it. -/
+def docsBindings : List (Term × Term) :=
+    [(.atom "DOC_FIELD_DOC_ADDED", .atom "info"),
       (.atom "DOC_GROUP_DOC_ADDED", .atom "info"),
-      (.atom "DOC_FIELD_DOC_ADDED", .atom "info")]
+      (.atom "DOC_GROUP_FIELD_DOC_ADDED", .atom "info"),
+      (.atom "DOC_ENUM_VALUE_DOC_ADDED", .atom "info"),
+      (.atom "DOC_FIELD_DOC_CHANGED", .atom "warning"),
+      (.atom "DOC_ENUM_VALUE_DOC_CHANGED", .atom "warning"),
+      (.atom "DOC_ENUM_VALUE_DOC_REMOVED", .atom "warning"),
+      (.atom "DOC_FIELD_DOC_REMOVED", .atom "warning"),
+      (.atom "DOC_GROUP_DOC_CHANGED", .atom "warning"),
+      (.atom "DOC_GROUP_DOC_REMOVED", .atom "warning"),
+      (.atom "DOC_GROUP_FIELD_DOC_CHANGED", .atom "warning"),
+      (.atom "DOC_GROUP_FIELD_DOC_REMOVED", .atom "warning")]
 
-theorem docsDefault (rule : Term) :
-    Elixir.Map.«get/3» docsTable rule (.atom "warning") =
+theorem docsDefault (entries : List (Term × Term))
+    (same : ∀ q, Term.mapLookup entries q = Term.mapLookup docsBindings q) (rule : Term) :
+    Elixir.Map.«get/3» (.map entries) rule (.atom "warning") =
       .ok (if added rule then .atom "info" else .atom "warning") := by
-  simp only [docsTable, Elixir.Map.«get/3», Term.getMapKeys, List.mapM_cons, List.mapM_nil,
+  have keys := GridCodecProofs.keysOf _ _ same
+  simp only [Elixir.Map.«get/3», ↓keys]
+  simp only [docsBindings, Term.getMapKeys, List.mapM_cons, List.mapM_nil,
     List.find?_cons, List.find?_nil]
   cases rule
   case atom name =>
@@ -97,10 +101,12 @@ theorem docsDefault (rule : Term) :
 theorem defaults (rule category : Term) :
     Elixir.GridCodec.Breaking.Policy.«default_severity/2» rule category =
       «default/2» rule category := by
-  have table := docsDefault rule
-  simp only [docsTable] at table
   simp only [Elixir.GridCodec.Breaking.Policy.«default_severity/2», «default/2»]
+  simp (disch := (simp only [docsBindings]; map_lookups)) only [docsDefault]
   split <;> split <;> simp_all [added, isAtom_iff]
+  all_goals
+    rename_i added
+    rcases added with ((rfl | rfl) | rfl) | rfl <;> rfl
 
 def field (entry key : Term) : Term :=
   match Term.getMapKeys [key] entry with
@@ -278,7 +284,7 @@ theorem apply_map (depth : Nat) (pairs : List (Term × Term)) (issues : Term)
               true := by
           have := congrArg Option.isSome levelFound
           simpa [Term.mapLookup, Option.isSome_map] using this
-        refine ⟨.cons (.map ((.atom "severity", chosen) :: entries)) tail, ?_, ?_⟩
+        refine ⟨.cons (.map (Term.mapPut (.atom "severity") chosen entries)) tail, ?_, ?_⟩
         · simp only [Elixir.Enum.«-map/2-lists^map/1-/2»,
             Erlang.program.«Elixir.GridCodec.Breaking.Policy:-apply/2-fun-0-/1».pure,
             Elixir.GridCodec.Breaking.Policy.«-apply/2-fun-0-/2», lookup, ruleFound, categoryFound,

@@ -252,7 +252,7 @@ defmodule GridCodec.Lynx.StringErrorsTest do
                 Erlang.erlang.«is_binary/1», Int.not_le.mpr length16, length32, Int.not_le.mpr,
                 interpolation, integer, decimalMax, literalMax, segment, append,
                 messagePrefix, u16LimitText, u32LimitText, suffix,
-                exception, GridCodecProofs.argumentErrorMap, Bind.bind, Except.bind, Lynx.Except.andAlso,
+                exception, ↓GridCodecProofs.argumentError_keys, GridCodecProofs.argumentErrorBindings, Bind.bind, Except.bind, Lynx.Except.andAlso,
                 Lynx.Except.tryWith, Lynx.Exception.classTerm, Lynx.Exception.reason,
                 Lynx.Term.getMapKeys, Erlang.erlang.«=:=/2»]
       · simp [aligned] at requires
@@ -308,7 +308,7 @@ defmodule GridCodec.Lynx.StringErrorsTest do
               Elixir.GridCodec.Types.String.«decode16/1», Elixir.GridCodec.Types.String.«decode32/1»,
               Elixir.GridCodec.Types.String8.«decode/1», Elixir.GridCodec.Types.String16.«decode/1»,
               Elixir.GridCodec.Types.String32.«decode/1», below1, below2, below4, size, no8, no16, no32,
-              literal8, literal16, literal32, exception, GridCodecProofs.argumentErrorMap,
+              literal8, literal16, literal32, exception, ↓GridCodecProofs.argumentError_keys, GridCodecProofs.argumentErrorBindings,
               Bind.bind, Except.bind, Pure.pure, Except.pure,
               Lynx.Term.Bitstring.extract, Lynx.Except.tryWith, Lynx.Exception.classTerm, Lynx.Exception.reason,
               Lynx.Term.getMapKeys, Erlang.erlang.«=:=/2»]
@@ -380,7 +380,7 @@ defmodule GridCodec.Lynx.StringErrorsTest do
               Lynx.Term.Bitstring.extract_some,
               GridCodecProofs.interpolateInt, GridCodecProofs.integer_to_binary_bytes,
               GridCodecProofs.binarySegment_wireBytes, GridCodecProofs.append_wireBytes,
-              diagnosticPrefix, diagnosticMiddle, exception, GridCodecProofs.argumentErrorMap,
+              diagnosticPrefix, diagnosticMiddle, exception, ↓GridCodecProofs.argumentError_keys, GridCodecProofs.argumentErrorBindings,
               Bind.bind, Except.bind, Pure.pure, Except.pure, Lynx.Except.tryWith,
               Lynx.Exception.classTerm, Lynx.Exception.reason, Lynx.Term.getMapKeys, Erlang.erlang.«=:=/2»]
       · simp [aligned] at requires
@@ -440,7 +440,7 @@ defmodule GridCodec.Lynx.StringErrorsTest do
             GridCodecProofs.matchBitTail_wireBytes, Lynx.Term.Bitstring.extract_some,
             GridCodecProofs.interpolateInt, GridCodecProofs.integer_to_binary_bytes,
             GridCodecProofs.binarySegment_wireBytes, GridCodecProofs.append_wireBytes,
-            diagnosticPrefix, diagnosticMiddle, exception, GridCodecProofs.argumentErrorMap,
+            diagnosticPrefix, diagnosticMiddle, exception, ↓GridCodecProofs.argumentError_keys, GridCodecProofs.argumentErrorBindings,
             Bind.bind, Except.bind, Pure.pure, Except.pure, Lynx.Except.tryWith,
             Lynx.Exception.classTerm, Lynx.Exception.reason, Lynx.Term.getMapKeys, Erlang.erlang.«=:=/2»]
       · simp [aligned] at requires
@@ -499,7 +499,7 @@ defmodule GridCodec.Lynx.StringErrorsTest do
             GridCodecProofs.matchBitTail_wireBytes, Lynx.Term.Bitstring.extract_some,
             GridCodecProofs.interpolateInt, GridCodecProofs.integer_to_binary_bytes,
             GridCodecProofs.binarySegment_wireBytes, GridCodecProofs.append_wireBytes,
-            diagnosticPrefix, diagnosticMiddle, exception, GridCodecProofs.argumentErrorMap,
+            diagnosticPrefix, diagnosticMiddle, exception, ↓GridCodecProofs.argumentError_keys, GridCodecProofs.argumentErrorBindings,
             Bind.bind, Except.bind, Pure.pure, Except.pure, Lynx.Except.tryWith,
             Lynx.Exception.classTerm, Lynx.Exception.reason, Lynx.Term.getMapKeys, Erlang.erlang.«=:=/2»]
       · simp [aligned] at requires

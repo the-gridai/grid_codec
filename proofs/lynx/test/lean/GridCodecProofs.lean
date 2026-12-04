@@ -372,4 +372,73 @@ theorem copy_wireBytes (bytes : List UInt8) :
     Erlang.binary.«copy/1» (wireBytes bytes) = .ok (wireBytes bytes) :=
   Erlang.binary.copy_binary bytes
 
+/-! Maps, by their bindings. Erlang does not order a map's keys, so proofs
+state what a map binds, never the order of its entries. -/
+
+open Lynx in
+/-- A map lookup tries the first binding, then the rest. -/
+theorem lookup_cons (key value query : Term) (rest : List (Term × Term)) :
+    Term.mapLookup ((key, value) :: rest) query =
+      if Term.compareExact (Term.fuel query key) query key = .eq then some value
+      else Term.mapLookup rest query := by
+  unfold Term.mapLookup
+  by_cases hit : Term.compareExact (Term.fuel query key) query key = .eq <;> simp [hit]
+
+open Lynx in
+theorem lookup_nil (query : Term) : Term.mapLookup [] query = none := rfl
+
+open Lynx in
+/-- Maps that bind every key to the same value are exactly equal, whatever order
+their bindings are listed in. -/
+theorem mapsExact (a b : List (Term × Term)) (same : ∀ q, Term.mapLookup a q = Term.mapLookup b q) :
+    Term.compareExact (Term.fuel (.map a) (.map b)) (.map a) (.map b) = .eq := by
+  apply Term.map_compareExact_eq_of_lookup
+  intro q
+  rw [same q]
+  cases Term.mapLookup b q with
+  | none => exact .none
+  | some v => exact .some (Term.compareExact_self v)
+
+open Lynx in
+theorem exactMaps (a b : List (Term × Term)) (same : ∀ q, Term.mapLookup a q = Term.mapLookup b q) :
+    Erlang.erlang.«=:=/2» (.map a) (.map b) = .ok Term.true := by
+  simp [Erlang.erlang.«=:=/2», mapsExact a b same]
+
+open Lynx in
+/-- Matching keys of maps reads the same values from maps with the same bindings. -/
+theorem keysOf (a b : List (Term × Term)) (same : ∀ q, Term.mapLookup a q = Term.mapLookup b q)
+    (keys : List Term) : Term.getMapKeys keys (.map a) = Term.getMapKeys keys (.map b) := by
+  have lookups : (fun key => (a.find? fun entry =>
+        Term.equalExact (Term.fuel key entry.1) key entry.1).map Prod.snd) =
+      (fun key => (b.find? fun entry =>
+        Term.equalExact (Term.fuel key entry.1) key entry.1).map Prod.snd) := funext same
+  simp only [Term.getMapKeys]
+  rw [lookups]
+
+/-- The header fields a decoded header binds. -/
+def headerBindings (block template schema version : Int) : List (Lynx.Term × Lynx.Term) :=
+  [(.atom "block_length", .integer block), (.atom "template_id", .integer template),
+    (.atom "schema_id", .integer schema), (.atom "version", .integer version)]
+
+/-- What an `ArgumentError` with the given message binds. -/
+def argumentErrorBindings (message : Lynx.Term) : List (Lynx.Term × Lynx.Term) :=
+  [(.atom "__struct__", .atom "Elixir.ArgumentError"), (.atom "__exception__", .atom "true"),
+    (.atom "message", message)]
+
+/-- Lookups in map literals with constant keys, by cases on the queried key. -/
+macro "map_lookups" : tactic => `(tactic| (
+  intro q
+  simp only [GridCodecProofs.lookup_cons, GridCodecProofs.lookup_nil,
+    Lynx.Term.compareExact_eq_atom, Lynx.Term.compareExact_eq_integer]
+  repeat' split
+  all_goals first | (simp_all; done) | rfl | (simp_all; rfl)))
+
+open Lynx in
+/-- A decoded result whose map binds the same values. -/
+theorem exactOk (a b : List (Term × Term)) (rest : Term)
+    (same : ∀ q, Term.mapLookup a q = Term.mapLookup b q) :
+    Erlang.erlang.«=:=/2» (.tuple #[.atom "ok", .map a, rest]) (.tuple #[.atom "ok", .map b, rest]) =
+      .ok Term.true := by
+  simp [Erlang.erlang.«=:=/2», Term.compareExact_tuple, List.compareLex, mapsExact a b same]
+
 end GridCodecProofs

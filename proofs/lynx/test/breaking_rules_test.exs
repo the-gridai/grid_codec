@@ -83,6 +83,18 @@ defmodule GridCodec.Lynx.BreakingRulesTest do
       proof: ~LEAN"""
       simp only [«syntax_changes_are_wire_issues:requires/3», Lynx.Term.true,
         Lynx.Except.andAlso_eq_true] at requires
+      have rest (dispatcher : Lynx.Dispatcher) (issues old new : Lynx.Term) :
+          (do
+            let issues ← Elixir.GridCodec.Breaking.Rules.Wire.«check_structs/3» dispatcher issues
+              (GridCodecProofs.BreakingRules.headerDiff old new) path
+            let issues ← Elixir.GridCodec.Breaking.Rules.Wire.«check_enums/3» dispatcher issues
+              (GridCodecProofs.BreakingRules.headerDiff old new) path
+            let issues ← Elixir.GridCodec.Breaking.Rules.Wire.«check_custom_types/3» dispatcher issues
+              (GridCodecProofs.BreakingRules.headerDiff old new) path
+            Elixir.Enum.«reverse/1» dispatcher issues) =
+            Elixir.Enum.«reverse/1» dispatcher issues := by
+        simp only [GridCodecProofs.BreakingRules.Wire.structs, GridCodecProofs.BreakingRules.Wire.enums,
+          GridCodecProofs.BreakingRules.Wire.types, Lynx.Except.ok_bind]
       rcases GridCodecProofs.BreakingRules.nilOrInteger old requires.1 with rfl | ⟨a, rfl⟩ <;>
         rcases GridCodecProofs.BreakingRules.nilOrInteger new requires.2 with rfl | ⟨b, rfl⟩
       all_goals
@@ -90,20 +102,21 @@ defmodule GridCodec.Lynx.BreakingRulesTest do
         intro extra
         simp only [Lynx.apply]
         generalize Lynx.Dispatcher.ofTable Erlang.program.fun_table (extra + 4) = dispatcher
+        simp only [«syntax_changes_are_wire_issues:ensures/3»,
+          GridCodecProofs.BreakingRules.header_diff, Lynx.Except.pure_eq_ok, Lynx.Except.ok_bind,
+          Elixir.GridCodec.Breaking.Rules.Wire.«check/2», rest]
       case inr.inr =>
         by_cases same : a = b
         · subst same
-          cbv <;> simp only [Lynx.Term.mapEntries_nil] <;> cbv
-        · cbv
-          simp only [«syntax_issues/3»]
+          cbv
+        · simp only [«syntax_issues/3»]
           cbv
           simp [same, GridCodecProofs.BreakingRules.text, Lynx.Term.true,
             GridCodecProofs.BreakingRules.segment, Lynx.Term.Bitstring.integerSegment,
             Lynx.Term.Bitstring.append_bits, GridCodecProofs.BreakingRules.bind_ok,
-            GridCodecProofs.BreakingRules.reverse_one, GridCodecProofs.BreakingRules.Wire.structs,
-            GridCodecProofs.BreakingRules.Wire.enums, GridCodecProofs.BreakingRules.Wire.types,
-            GridCodecProofs.BreakingRules.integer_ne_nil, Erlang.erlang.«=:=/2_self»]
-      all_goals cbv <;> simp only [Lynx.Term.mapEntries_nil] <;> cbv
+            GridCodecProofs.BreakingRules.reverse_one, GridCodecProofs.BreakingRules.integer_ne_nil,
+            Erlang.erlang.«=:=/2_self»]
+      all_goals cbv
       """
 
     law schema_id_changes_are_source_issues(old_id, new_id, old_name, new_name, path),
@@ -156,7 +169,8 @@ defmodule GridCodec.Lynx.BreakingRulesTest do
         intro extra
         simp only [Lynx.apply]
         generalize Lynx.Dispatcher.ofTable Erlang.program.fun_table (extra + 4) = dispatcher
-        simp only [«schema_id_changes_are_source_issues:ensures/5», «header_diff/2»,
+        simp only [«schema_id_changes_are_source_issues:ensures/5»,
+          GridCodecProofs.BreakingRules.header_diff,
           Lynx.Except.pure_eq_ok, Lynx.Except.ok_bind, Elixir.GridCodec.Breaking.Rules.Source.«check/2»,
           rest]
       case inr.inr =>
@@ -168,8 +182,8 @@ defmodule GridCodec.Lynx.BreakingRulesTest do
           simp [same, GridCodecProofs.BreakingRules.text, Lynx.Term.true,
             GridCodecProofs.BreakingRules.segment, Lynx.Term.Bitstring.integerSegment,
             Lynx.Term.Bitstring.append_bits, GridCodecProofs.BreakingRules.bind_ok,
-            GridCodecProofs.BreakingRules.integer_ne_nil, GridCodecProofs.BreakingRules.schemaId,
-            GridCodecProofs.BreakingRules.schemaName]
+            GridCodecProofs.BreakingRules.integer_ne_nil, Lynx.Term.getMapKeys_single,
+            GridCodecProofs.lookup_cons, GridCodecProofs.lookup_nil, Lynx.Term.compareExact_eq_atom]
           by_cases isFalse :
               Lynx.Term.compareExact (new_name.fuel (.atom "false")) new_name (.atom "false") = .eq <;>
             by_cases isNil :

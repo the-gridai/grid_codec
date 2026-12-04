@@ -87,18 +87,22 @@ theorem gatedModes (h0 h1 h2 h3 h4 h5 h6 h7 a b : UInt8) (rest : List UInt8) (re
 def currentHeader : List UInt8 := [2, 0, 250, 1, 113, 0, 1, 0]
 
 theorem currentGate (payload : List UInt8) :
-    Elixir.GridCodec.Header.«decode_for/4» (wireBytes (currentHeader ++ payload))
+    ∃ entries, Elixir.GridCodec.Header.«decode_for/4» (wireBytes (currentHeader ++ payload))
       (.integer 506) (.integer 113) (.integer 1) =
-      .ok (.tuple #[.atom "ok", .map [(.atom "version", .integer 1),
-        (.atom "schema_id", .integer 113), (.atom "template_id", .integer 506),
-        (.atom "block_length", .integer 2)], wireBytes payload]) := by
-  have decoded : Elixir.GridCodec.Header.«decode/1» (wireBytes (currentHeader ++ payload)) =
-      .ok (.tuple #[.atom "ok", .map [(.atom "version", .integer 1),
-        (.atom "schema_id", .integer 113), (.atom "template_id", .integer 506),
-        (.atom "block_length", .integer 2)], wireBytes payload]) := by
-    simp [currentHeader, Elixir.GridCodec.Header.«decode/1», matchInteger_wireLE16,
-      matchTail_wireBytes, extract_some]
-  simp [Elixir.GridCodec.Header.«decode_for/4», decoded, Term.getMapKeys]
+      .ok (.tuple #[.atom "ok", .map entries, wireBytes payload]) ∧
+      ∀ q, Term.mapLookup entries q = Term.mapLookup (headerBindings 2 506 113 1) q := by
+  obtain ⟨entries, decoded, fields⟩ : ∃ entries,
+      Elixir.GridCodec.Header.«decode/1» (wireBytes (currentHeader ++ payload)) =
+        .ok (.tuple #[.atom "ok", .map entries, wireBytes payload]) ∧
+      ∀ q, Term.mapLookup entries q = Term.mapLookup (headerBindings 2 506 113 1) q :=
+    ⟨_, by
+      simp [currentHeader, Elixir.GridCodec.Header.«decode/1», matchInteger_wireLE16,
+        matchTail_wireBytes, extract_some]
+      rfl, by simp only [headerBindings]; map_lookups⟩
+  have keys := keysOf _ _ fields
+  exact ⟨entries, by
+    simp [Elixir.GridCodec.Header.«decode_for/4», decoded, ↓keys, headerBindings, Term.getMapKeys],
+    fields⟩
 
 /-- Source validation returns a result for every current-header binary. -/
 theorem validated (a b : UInt8) (tail : List UInt8) :
@@ -108,8 +112,10 @@ theorem validated (a b : UInt8) (tail : List UInt8) :
   have full : ¬ ((tail.length : Int) + 1 + 1) < 2 := by omega
   have prepared : «__prepare_validation_binary__/2» (wireBytes (currentHeader ++ a :: b :: tail))
       (.atom "true") = .ok (.tuple #[.atom "ok", wireBytes (a :: b :: tail)]) := by
-    simp [«__prepare_validation_binary__/2», «__prepare_validation_payload__/2», currentGate,
-      byteSize_wireBytes, full, Term.false, Term.getMapKeys]
+    obtain ⟨entries, gate, fields⟩ := currentGate (a :: b :: tail)
+    have keys := keysOf _ _ fields
+    simp [«__prepare_validation_binary__/2», «__prepare_validation_payload__/2», gate, ↓keys,
+      headerBindings, byteSize_wireBytes, full, Term.false, Term.getMapKeys]
   have skipZero : matchBinary (wireBytes (a :: b :: tail)) (.integer 0) 8 =
       some (wireBytes [], wireBytes (a :: b :: tail)) := matchBinary_byte_prefix [] _
   have skipOne : matchBinary (wireBytes (a :: b :: tail)) (.integer 1) 8 =

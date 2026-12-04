@@ -1,6 +1,6 @@
 %{
   "decimal": {:hex, :decimal, "3.2.0", "f1235f05d841a211fda78a08fdb9777f2ff51a71f18455233fae186ff76187c6", [:mix], [], "hexpm", "190bca80580ce61aa69bb0eacadd7677710205c770225c2c2c07e32a5c31b234"},
-  "lynx": {:git, "https://github.com/rparcus/lynx.git", "ef6fd33fac26d8c9dc0e33bda89a48dee011de43", [ref: "ef6fd33fac26d8c9dc0e33bda89a48dee011de43"]},
+  "lynx": {:git, "https://github.com/josevalim/lynx.git", "97be49143f975f9c5b1373e5d5f8713972d9ab16", [ref: "97be49143f975f9c5b1373e5d5f8713972d9ab16"]},
   "telemetry": {:hex, :telemetry, "1.4.3", "d0333fa869361e6833d6ff8e806ff4d8553fe1332fcce0af86c7381951a1dc2f", [:rebar3], [], "hexpm", "17a63581cf2e832a238287f5fe6811e8ca1f333249f1376ad653164a3c4770d4"},
   "telemetry_metrics": {:hex, :telemetry_metrics, "1.2.0", "7632c19c01d88d8aaca5da1a0e8912f5af39b79e7c08a2c253aeb3c14c2c957e", [:mix], [{:telemetry, "~> 0.4 or ~> 1.0", [hex: :telemetry, repo: "hexpm", optional: false]}], "hexpm", "71dde12fc29b58b9c77ec17ec319109e5ca848d010fc1965ed4463bba1837c07"},
 }

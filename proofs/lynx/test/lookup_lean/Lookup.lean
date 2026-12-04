@@ -69,12 +69,12 @@ theorem kept_list (side : Term) : ∀ entries : List Term, AllMaps entries →
     · simp only [same, ↓reduceIte]; rfl
     · simp only [same]; rfl
 
+/-- The lookup spec `listing/1` builds, taken from the translation rather than
+restated, since a map's entries have no order. -/
 def listingSpec (side : Term) : Term :=
-  .map
-    [(.atom "filters", Term.list [.tuple #[.atom "eq", .atom "side", side]]),
-      (.atom "keys", .nil), (.atom "into", .atom "list"),
-      (.atom "source", .tuple #[.atom "group", .atom "items"]),
-      (.atom "name", .atom "by_side")]
+  match «listing/1» side with
+  | .ok spec => spec
+  | .error _ => .nil
 
 abbrev listingStep (side : Term) : Term :=
   .function false "Elixir.GridCodec.Lookup" "-reduce_enum/2-fun-0-" 2 #[listingSpec side]
@@ -190,24 +190,24 @@ theorem listingLaw (depth : Nat) (entries side : Term)
   simp only [picked, Lynx.Except.ok_bind, Elixir.GridCodec.Lookup.«finalize_acc/2», reverse_list,
     List.reverse_reverse, kept_list side list maps, Erlang.erlang.«=:=/2_self»]
 
+/-- The lookup spec `keyed/0` builds, taken from the translation. -/
 def keyedSpec : Term :=
-  .map
-    [(.atom "into", .atom "map"), (.atom "source", .tuple #[.atom "group", .atom "items"]),
-      (.atom "filters", .nil), (.atom "keys", Term.list [.tuple #[.atom "all", .atom "id"]]),
-      (.atom "name", .atom "by_id")]
+  match «keyed/0» with
+  | .ok spec => spec
+  | .error _ => .nil
 
 abbrev keyedStep : Term :=
   .function false "Elixir.GridCodec.Lookup" "-reduce_enum/2-fun-0-" 2 #[keyedSpec]
 
-/-- Map pairs after putting each entry under its `id`, most recent first. -/
+/-- Map pairs after putting each entry under its `id` in turn. -/
 def index : List Term → List (Term × Term) → List (Term × Term)
   | [], pairs => pairs
-  | entry :: entries, pairs => index entries ((field entry (.atom "id"), entry) :: pairs)
+  | entry :: entries, pairs => index entries (Term.mapPut (field entry (.atom "id")) entry pairs)
 
 theorem keyed_step (depth : Nat) (entry : Term) (pairs : List (Term × Term)) (map : IsMap entry) :
     (Dispatcher.ofTable table (depth + 1)).pure keyedStep #[entry, .tuple #[.atom "ok", .map pairs]] =
       .ok (.tuple #[.atom "cont",
-        .tuple #[.atom "ok", .map ((field entry (.atom "id"), entry) :: pairs)]]) := by
+        .tuple #[.atom "ok", .map (Term.mapPut (field entry (.atom "id")) entry pairs)]]) := by
   cases entry <;> simp only [IsMap] at map
   rename_i entryPairs
   have filters : Term.getMapKeys [.atom "filters"] keyedSpec = [.nil] := rfl

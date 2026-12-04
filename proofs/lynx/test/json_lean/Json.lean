@@ -20,12 +20,28 @@ abbrev structFun : Term := .function false "Elixir.Kernel" "-struct/2-fun-0-" 2 
 
 abbrev reduceFun : Term := .function false "Elixir.Enum" "-reduce/3-fun-0-" 3 #[structFun]
 
-/-- The struct `JsonEcho.__struct__/0` returns. -/
-abbrev base : List (Term × Term) :=
-  [(.atom "__struct__", echo), (.atom "enabled", .atom "nil"), (.atom "count", .atom "nil")]
+/-- The bindings of the struct `JsonEcho.__struct__/0` returns, taken from the
+translation: a map's entries have no order to restate. -/
+def base : List (Term × Term) :=
+  match Elixir.GridCodec.Lynx.JsonEcho.«__struct__/0» with
+  | .ok (.map entries) => entries
+  | _ => []
 
 /-- The keys `JsonEcho.__fields__/0` lists. -/
 def field (key : Term) : Prop := key = .atom "count" ∨ key = .atom "enabled"
+
+/-- The struct map `build_struct/2` passes to `Kernel.struct/2`: each field
+read from the input map, put in turn. -/
+abbrev read (count enabled : Term) : List (Term × Term) :=
+  Term.mapPut (.atom "enabled") enabled (Term.mapPut (.atom "count") count [])
+
+/-- The bindings of `read`, whatever order `maps:put/3` keeps them in. -/
+theorem entry_cases (count enabled : Term) {entry : Term × Term}
+    (member : entry ∈ Term.mapEntries (read count enabled)) :
+    entry = (.atom "count", count) ∨ entry = (.atom "enabled", enabled) := by
+  have inside := Term.mem_of_mem_mapEntries member
+  simp [read, Term.mapPut] at inside
+  rcases inside with same | same <;> simp [same]
 
 theorem lookup (entries : List (Term × Term)) (key : Term) :
     Term.getMapKeys [key] (.map entries) = (Term.mapLookup entries key).toList := by
@@ -58,21 +74,21 @@ theorem collected (depth : Nat) (pairs : List (Term × Term)) (count enabled : T
     Elixir.Enum.«reduce/3» (Dispatcher.ofTable table depth)
         (Term.list [.atom "count", .atom "enabled"]) (.map [])
         (.function false "Elixir.GridCodec.Json" "-build_struct/2-fun-0-" 2 #[.map pairs]) =
-      .ok (.map [(.atom "enabled", enabled), (.atom "count", count)]) := by
+      .ok (.map (read count enabled)) := by
   simp [Elixir.Enum.«reduce/3», Erlang.erlang.«is_list/1», Elixir.Enum.«-reduce/3-lists^foldl/2-/3»,
     collect, readCount, readEnabled, Erlang.maps.«put/3», Erlang.erlang.«is_function/2»]
 
 theorem keep (entry : Term × Term) (entries : List (Term × Term)) (key : Term)
     (present : (Term.mapLookup entries key).isSome) :
-    (Term.mapLookup (entry :: entries) key).isSome := by
-  simp only [Term.mapLookup, List.find?_cons, Option.isSome_map] at *
+    (Term.mapLookup (Term.mapPut entry.1 entry.2 entries) key).isSome := by
+  rw [Term.mapLookup_mapPut]
   split <;> simp_all
 
 /-- One step of `Kernel.struct/2` over a field already in the struct. -/
 theorem update (depth : Nat) (key value : Term) (entries : List (Term × Term)) (isField : field key)
     (present : (Term.mapLookup entries key).isSome) :
     Dispatcher.pure (Dispatcher.ofTable table (depth + 1)) reduceFun #[key, value, .map entries] =
-      .ok (.map ((key, value) :: entries)) := by
+      .ok (.map (Term.mapPut key value entries)) := by
   obtain ⟨found, hit⟩ := Option.isSome_iff_exists.mp present
   have some : (entries.find? fun entry =>
       Term.equalExact (Term.fuel key entry.1) key entry.1).isSome := by
@@ -90,18 +106,18 @@ theorem fold (depth : Nat) : ∀ (rest entries : List (Term × Term)),
     rest.foldlM (fun acc entry =>
         Dispatcher.pure (Dispatcher.ofTable table (depth + 1)) reduceFun #[entry.1, entry.2, acc])
         (.map entries) =
-      .ok (.map (rest.reverse ++ entries))
+      .ok (.map (Term.mapPutAll entries rest))
   | [], _, _, _, _ => rfl
   | entry :: rest, entries, fields, count, enabled => by
     have isField := fields entry (List.mem_cons_self ..)
     have present : (Term.mapLookup entries entry.1).isSome := by
       rcases isField with same | same <;> rw [same] <;> assumption
     rw [List.foldlM_cons, update depth entry.1 entry.2 entries isField present]
-    show List.foldlM _ (Term.map ((entry.1, entry.2) :: entries)) rest = _
-    rw [fold depth rest ((entry.1, entry.2) :: entries)
+    show List.foldlM _ (Term.map (Term.mapPut entry.1 entry.2 entries)) rest = _
+    rw [fold depth rest (Term.mapPut entry.1 entry.2 entries)
       (fun other member => fields other (List.mem_cons_of_mem _ member))
       (keep _ entries _ count) (keep _ entries _ enabled)]
-    simp
+    rfl
 
 theorem fresh (depth : Nat) :
     Erlang.erlang.«apply/3» (Dispatcher.ofTable table depth) echo (.atom "__struct__") .nil =
@@ -117,29 +133,24 @@ theorem fresh (depth : Nat) :
   rw [Erlang.program.«Elixir.GridCodec.Lynx.JsonEcho:__struct__/0».pure]
   rfl
 
-/-- The struct map `build_struct/2` passes to `Kernel.struct/2`. -/
-abbrev read (count enabled : Term) : List (Term × Term) :=
-  [(.atom "enabled", enabled), (.atom "count", count)]
-
 theorem read_fields (count enabled : Term) :
     ∀ entry ∈ Term.mapEntries (read count enabled), field entry.1 := by
   intro entry member
-  have inside := Term.mem_of_mem_mapEntries member
-  simp only [read, List.mem_cons, List.not_mem_nil, or_false] at inside
-  rcases inside with rfl | rfl
-  · exact Or.inr rfl
+  rcases entry_cases count enabled member with rfl | rfl
   · exact Or.inl rfl
+  · exact Or.inr rfl
 
 theorem structured (depth : Nat) (count enabled : Term) :
     Elixir.Kernel.«struct/2» (Dispatcher.ofTable table (depth + 3)) echo (.map (read count enabled)) =
-      .ok (.map ((Term.mapEntries (read count enabled)).reverse ++ base)) := by
+      .ok (.map (Term.mapPutAll base (Term.mapEntries (read count enabled)))) := by
   rw [show Dispatcher.ofTable table (depth + 3) =
       Dispatcher.step table (some (Dispatcher.ofTable table (depth + 2))) from rfl]
   simp only [Elixir.Kernel.«struct/2», Elixir.Kernel.«struct/3», Dispatcher.step]
   have noKeys : Term.getMapKeys [.atom "__struct__"] echo = [] := rfl
   have validated : Elixir.Kernel.«validate_struct!/3» (.map base) echo (.integer 0) =
       .ok (.map base) := by
-    simp [Elixir.Kernel.«validate_struct!/3», lookup, Term.mapLookup]
+    simp [Elixir.Kernel.«validate_struct!/3», lookup, base, Elixir.GridCodec.Lynx.JsonEcho.«__struct__/0»,
+      Term.mapLookup]
   simp only [noKeys, fresh, validated, Lynx.Except.ok_bind, Lynx.Except.pure_eq_ok]
   rw [show Dispatcher.ofTable table (depth + 2) =
       Dispatcher.step table (some (Dispatcher.ofTable table (depth + 1))) from rfl]
@@ -193,14 +204,9 @@ theorem lookup_none (entries : List (Term × Term)) (key : Term)
   rw [List.find?_eq_none.mpr (fun entry member => by rw [absent entry member]; exact Bool.false_ne_true)]
   rfl
 
-theorem entry_cases (count enabled : Term) {entry : Term × Term}
-    (member : entry ∈ Term.mapEntries (read count enabled)) :
-    entry = (.atom "enabled", enabled) ∨ entry = (.atom "count", count) := by
-  simpa [read] using Term.mem_of_mem_mapEntries member
-
-/-- The struct the reference builds. -/
+/-- The bindings of the struct the reference builds. -/
 abbrev expected (count enabled : Term) : List (Term × Term) :=
-  [(.atom "enabled", enabled), (.atom "count", count), (.atom "__struct__", echo)]
+  [(.atom "__struct__", echo), (.atom "count", count), (.atom "enabled", enabled)]
 
 theorem field_lookup (count enabled : Term) (name : String) (value : Term)
     (listed : Term.mapLookup (read count enabled) (.atom name) = some value)
@@ -217,25 +223,25 @@ theorem field_lookup (count enabled : Term) (name : String) (value : Term)
 
 theorem lookups (count enabled key : Term) :
     Option.Rel (fun a b => Term.compareExact (Term.fuel a b) a b = .eq)
-      (Term.mapLookup ((Term.mapEntries (read count enabled)).reverse ++ base) key)
+      (Term.mapLookup (Term.mapPutAll base (Term.mapEntries (read count enabled))) key)
       (Term.mapLookup (expected count enabled) key) := by
-  rw [lookup_append]
+  rw [Term.mapLookup_mapPutAll]
   by_cases isEnabled : key = .atom "enabled"
   · subst isEnabled
-    have got := field_lookup count enabled "enabled" enabled (by simp [Term.mapLookup])
-      (fun entry member hit => by
-        rcases entry_cases count enabled member with rfl | rfl
-        · rfl
-        · simp at hit)
-    rw [got]
-    simp [Term.mapLookup]
-  by_cases isCount : key = .atom "count"
-  · subst isCount
-    have got := field_lookup count enabled "count" count (by simp [Term.mapLookup])
+    have got := field_lookup count enabled "enabled" enabled (by simp [read, Term.mapPut, Term.mapLookup])
       (fun entry member hit => by
         rcases entry_cases count enabled member with rfl | rfl
         · simp at hit
         · rfl)
+    rw [got]
+    simp [Term.mapLookup]
+  by_cases isCount : key = .atom "count"
+  · subst isCount
+    have got := field_lookup count enabled "count" count (by simp [read, Term.mapPut, Term.mapLookup])
+      (fun entry member hit => by
+        rcases entry_cases count enabled member with rfl | rfl
+        · rfl
+        · simp at hit)
     rw [got]
     simp [Term.mapLookup]
   have missing : Term.mapLookup (Term.mapEntries (read count enabled)).reverse key = none := by
@@ -246,16 +252,23 @@ theorem lookups (count enabled key : Term) :
   rw [missing]
   by_cases isStruct : key = .atom "__struct__"
   · subst isStruct
-    simp [Term.mapLookup]
-  · simp [Term.mapLookup, isEnabled, isCount, isStruct]
+    simp [base, Elixir.GridCodec.Lynx.JsonEcho.«__struct__/0», Term.mapLookup]
+  · simp [base, Elixir.GridCodec.Lynx.JsonEcho.«__struct__/0», Term.mapLookup, isEnabled, isCount,
+      isStruct]
 
-theorem tuples (count enabled options : Term) :
+/-- The adapter's result equals a reference struct that binds the same values,
+whatever order either lists its entries in. -/
+theorem tuples (count enabled options : Term) (b : List (Term × Term))
+    (same : ∀ q, Term.mapLookup b q = Term.mapLookup (expected count enabled) q) :
     Erlang.erlang.«=:=/2»
         (.tuple #[.atom "ok",
-          .tuple #[.map ((Term.mapEntries (read count enabled)).reverse ++ base), options]])
-        (.tuple #[.atom "ok", .tuple #[.map (expected count enabled), options]]) =
+          .tuple #[.map (Term.mapPutAll base (Term.mapEntries (read count enabled))), options]])
+        (.tuple #[.atom "ok", .tuple #[.map b, options]]) =
       .ok Term.true := by
-  have maps := Term.map_compareExact_eq_of_lookup _ _ (lookups count enabled)
+  have maps := Term.map_compareExact_eq_of_lookup
+    (Term.mapPutAll base (Term.mapEntries (read count enabled))) b fun q => by
+      rw [same q]
+      exact lookups count enabled q
   simp [Erlang.erlang.«=:=/2», Term.compareExact_tuple, List.compareLex, maps]
 
 /-! The whole adapter. -/
@@ -296,7 +309,7 @@ theorem fromMap (depth : Nat) (pairs : List (Term × Term)) (options header coun
     (readEnabled : «pick/2» (.map pairs) (.atom "enabled") = .ok enabled) :
     Elixir.GridCodec.Json.«from_map/3» (Dispatcher.ofTable table (depth + 3)) (.map pairs) echo options =
       .ok (.tuple #[.atom "ok",
-        .tuple #[.map ((Term.mapEntries (read count enabled)).reverse ++ base),
+        .tuple #[.map (Term.mapPutAll base (Term.mapEntries (read count enabled))),
           Term.list [.tuple #[.atom "header", header]]]]) := by
   have noFields : Term.getMapKeys [.atom "__fields__"] echo = [] := rfl
   simp only [Elixir.GridCodec.Json.«from_map/3», Elixir.GridCodec.Json.«build_struct/2»,

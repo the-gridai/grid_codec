@@ -44,22 +44,15 @@ theorem integer_ne_nil (n : Int) :
     Erlang.erlang.«/=/2» (.integer n) (.atom "nil") = .ok (.atom "true") := by
   simp [Erlang.erlang.«/=/2»]
 
-/-- A schema's ID follows its name. -/
-theorem schemaId (name id : Term) (rest : List (Term × Term)) :
-    Term.getMapKeys [.atom "id"] (.map ((.atom "name", name) :: (.atom "id", id) :: rest)) = [id] := rfl
+/-- The schema diff `header_diff/2` builds from two schemas, taken from its
+translation so no proof restates the order of its entries. -/
+def headerDiff (old new : Term) : Term :=
+  match Elixir.GridCodec.Lynx.BreakingRulesTest.«header_diff/2» old new with
+  | .ok diff => diff
+  | _ => .nil
 
-/-- A schema's name comes first. -/
-theorem schemaName (name : Term) (rest : List (Term × Term)) :
-    Term.getMapKeys [.atom "name"] (.map ((.atom "name", name) :: rest)) = [name] := rfl
-
-/-- An entity diff with nothing added, removed or changed. -/
-abbrev unchanged : Term :=
-  .map [(.atom "changed", .nil), (.atom "added", .map []), (.atom "removed", .map [])]
-
-/-- The schema diff `header_diff/2` builds from two schemas. -/
-abbrev headerDiff (old new : Term) : Term :=
-  .map [(.atom "schema", .map [(.atom "new", new), (.atom "old", old)]),
-    (.atom "types", unchanged), (.atom "enums", unchanged), (.atom "structs", unchanged)]
+theorem header_diff (old new : Term) :
+    Elixir.GridCodec.Lynx.BreakingRulesTest.«header_diff/2» old new = .ok (headerDiff old new) := rfl
 
 namespace Wire
 open Elixir.GridCodec.Breaking.Rules.Wire

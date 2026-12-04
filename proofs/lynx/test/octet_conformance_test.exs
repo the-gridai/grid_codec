@@ -48,28 +48,33 @@ defmodule GridCodec.Lynx.OctetConformanceTest do
       by_cases sentinel : value = 255
       · subst value
         rfl
-      let record (flag count : Lynx.Term) :=
-        Lynx.Term.map [(.atom "enabled", flag), (.atom "count", count),
-          (.atom "__struct__", .atom "Elixir.GridCodec.Lynx.OctetRecord")]
+      -- What the record binds; the proofs never restate the order of its entries.
+      let bindings (flag count : Lynx.Term) : List (Lynx.Term × Lynx.Term) :=
+        [(.atom "__struct__", .atom "Elixir.GridCodec.Lynx.OctetRecord"),
+          (.atom "count", count), (.atom "enabled", flag)]
       have structKey (flag count : Lynx.Term) :
-          Lynx.Term.getMapKeys [.atom "__struct__"] (record flag count) =
+          Lynx.Term.getMapKeys [.atom "__struct__"] (.map (bindings flag count)) =
             [.atom "Elixir.GridCodec.Lynx.OctetRecord"] := rfl
       have countKey (flag count : Lynx.Term) :
-          Lynx.Term.getMapKeys [.atom "count"] (record flag count) = [count] := rfl
+          Lynx.Term.getMapKeys [.atom "count"] (.map (bindings flag count)) = [count] := rfl
       have flagKey (flag count : Lynx.Term) :
-          Lynx.Term.getMapKeys [.atom "enabled"] (record flag count) = [flag] := rfl
+          Lynx.Term.getMapKeys [.atom "enabled"] (.map (bindings flag count)) = [flag] := rfl
       let opts : Lynx.Term := .cons (.tuple #[.atom "header", .atom "false"]) .nil
       have headerOption : Elixir.Keyword.«get/3» opts (.atom "header") (.atom "true") =
           .ok (.atom "false") := rfl
       have payload (flag : String) (byte : Int)
-          (code : (if flag = "true" then 1 else if flag = "false" then 0 else 255) = byte) :
-          Elixir.GridCodec.Lynx.OctetRecord.«encode_payload/1» (record (.atom flag) (.integer value)) =
+          (code : (if flag = "true" then 1 else if flag = "false" then 0 else 255) = byte)
+          (entries : List (Lynx.Term × Lynx.Term))
+          (same : ∀ q, Lynx.Term.mapLookup entries q =
+            Lynx.Term.mapLookup (bindings (.atom flag) (.integer value)) q) :
+          Elixir.GridCodec.Lynx.OctetRecord.«encode_payload/1» (.map entries) =
             Except.bind (Lynx.Term.Bitstring.integerSegment (.integer value) (.integer 8) 1 false)
               (fun left => Except.bind
                 (Lynx.Term.Bitstring.integerSegment (.integer byte) (.integer 8) 1 false)
                 (Lynx.Term.Bitstring.append left)) := by
+        have keys := GridCodecProofs.keysOf _ _ same
         unfold Elixir.GridCodec.Lynx.OctetRecord.«encode_payload/1»
-        simp only [structKey, countKey, flagKey, Bind.bind, Except.bind, Pure.pure, Except.pure,
+        simp only [↓keys, structKey, countKey, flagKey, Bind.bind, Except.bind, Pure.pure, Except.pure,
           allowed, Lynx.Except.guard, Lynx.Except.tryWith_ok, Lynx.Term.true]
         subst byte
         by_cases isTrue : flag = "true"
@@ -89,8 +94,11 @@ defmodule GridCodec.Lynx.OctetConformanceTest do
         rw [← firstValue]
         exact Lynx.Term.Bitstring.integerSegment_byte first
       have encoded (flag : String) (byte : UInt8)
-          (code : (if flag = "true" then 1 else if flag = "false" then 0 else 255) = (byte.toNat : Int)) :
-          Elixir.GridCodec.Lynx.OctetRecord.«encode/2» (record (.atom flag) (.integer value)) opts =
+          (code : (if flag = "true" then 1 else if flag = "false" then 0 else 255) = (byte.toNat : Int))
+          (entries : List (Lynx.Term × Lynx.Term))
+          (same : ∀ q, Lynx.Term.mapLookup entries q =
+            Lynx.Term.mapLookup (bindings (.atom flag) (.integer value)) q) :
+          Elixir.GridCodec.Lynx.OctetRecord.«encode/2» (.map entries) opts =
             .ok (.tuple #[.atom "ok", GridCodecProofs.wireBytes [first, byte]]) := by
         have secondSegment :
             Lynx.Term.Bitstring.integerSegment (.integer byte.toNat) (.integer 8) 1 false =
@@ -99,11 +107,12 @@ defmodule GridCodec.Lynx.OctetConformanceTest do
             Lynx.Term.Bitstring.append (GridCodecProofs.wireBytes [first]) (GridCodecProofs.wireBytes [byte]) =
               .ok (GridCodecProofs.wireBytes [first, byte]) :=
           Lynx.Term.Bitstring.append_bytes [first] [byte]
-        have bytes := payload flag (byte.toNat : Int) code
+        have bytes := payload flag (byte.toNat : Int) code entries same
+        have keys := GridCodecProofs.keysOf _ _ same
         simp only [firstSegment, secondSegment, Except.bind, joined] at bytes
         dsimp only [opts] at headerOption ⊢
         unfold Elixir.GridCodec.Lynx.OctetRecord.«encode/2»
-        simp only [structKey, headerOption, Bind.bind, Except.bind, Pure.pure, Except.pure,
+        simp only [↓keys, structKey, headerOption, Bind.bind, Except.bind, Pure.pure, Except.pure,
           Lynx.Except.guard, Lynx.Except.tryWith_ok,
           show Lynx.Term.isMember (.atom "false") [.atom "false", .atom "nil"] = .atom "true" from rfl, bytes]
       have zero := encoded "false" 0 rfl
@@ -119,10 +128,14 @@ defmodule GridCodec.Lynx.OctetConformanceTest do
           .ok (GridCodecProofs.wireBytes [1]) := Lynx.Term.Bitstring.integerSegment_byte 1
       have byte255 : Lynx.Term.Bitstring.integerSegment (.integer 255) (.integer 8) 1 false =
           .ok (GridCodecProofs.wireBytes [255]) := Lynx.Term.Bitstring.integerSegment_byte 255
-      dsimp only [record, opts] at zero one null
-      simp [«payload_has_canonical_octets:ensures/1», «count_value/1», sentinel, Lynx.Term.list,
-        zero, one, null, firstSegment, byte0, byte1, byte255, appendByte, Except.bind,
-        Pure.pure, Except.pure]
+      dsimp only [opts] at zero one null
+      have counted : «count_value/1» (.integer value) = .ok (.integer value) := by
+        simp [«count_value/1», sentinel]
+      simp only [«payload_has_canonical_octets:ensures/1», counted, Lynx.Term.list,
+        Lynx.Except.ok_bind, Lynx.Except.pure_eq_ok]
+      rw [zero, one, null]
+      · simp [firstSegment, byte0, byte1, byte255, appendByte, Except.bind, Pure.pure, Except.pure]
+      all_goals simp only [bindings]; map_lookups
       """
   end
 
