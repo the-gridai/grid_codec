@@ -68,7 +68,7 @@ defmodule GridCodec.Lynx.BreakingPolicyTest do
 
     law severities_follow_overrides_then_documented_defaults(rule, category, overrides),
       requires: is_map(overrides),
-      expects:
+      ensures:
         Policy.severity_for(rule, category, overrides) === expected(rule, category, overrides),
       proof: ~LEAN"""
       cases overrides
@@ -87,7 +87,7 @@ defmodule GridCodec.Lynx.BreakingPolicyTest do
 
     law applying_the_policy_only_sets_severities(issues, overrides),
       requires: is_map(overrides) and issues?(issues),
-      expects: Policy.apply(issues, overrides) === attached(issues, overrides),
+      ensures: Policy.apply(issues, overrides) === attached(issues, overrides),
       proof: ~LEAN"""
       cases overrides
       case map pairs =>
@@ -102,7 +102,7 @@ defmodule GridCodec.Lynx.BreakingPolicyTest do
 
     law issues_block_exactly_on_listed_severities(issue, fail_on),
       requires: is_struct(issue, Issue) and is_map_key(issue, :severity) and proper?(fail_on),
-      expects: Policy.blocking?(issue, fail_on) === listed?(issue.severity, fail_on),
+      ensures: Policy.blocking?(issue, fail_on) === listed?(issue.severity, fail_on),
       proof: ~LEAN"""
       refine ⟨0, fun depth _ => ?_⟩
       simp only [Lynx.apply]

@@ -29,7 +29,7 @@ defmodule GridCodec.Lynx.BinaryCopyTest do
     cutoff_impls(Enumerable, except: [List, Map])
 
     law copy_field_keeps_every_value(value),
-      expects: Binary.copy_field(value) === value,
+      ensures: Binary.copy_field(value) === value,
       proof: ~LEAN"""
       unfold «copy_field_keeps_every_value:ensures/1»
       cases value
@@ -49,7 +49,7 @@ defmodule GridCodec.Lynx.BinaryCopyTest do
 
     law copying_getters_return_the_same_fields(input),
       requires: is_binary(input) and byte_size(input) >= 32,
-      expects: trace_copy(input) === trace(input) and symbol_copy(input) === symbol(input),
+      ensures: trace_copy(input) === trace(input) and symbol_copy(input) === symbol(input),
       proof: ~LEAN"""
       cases input <;>
         simp [«copying_getters_return_the_same_fields:requires/1», Erlang.erlang.«is_binary/1»]

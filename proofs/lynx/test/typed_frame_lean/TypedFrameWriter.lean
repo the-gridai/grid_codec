@@ -147,7 +147,7 @@ theorem emits (sequence tag payload : Term)
     Lynx.Except.ok_bind, reference_bytes, Lynx.Except.ok_bind]
   exact Erlang.erlang.«=:=/2_self» _
 
-def decimalBytes (n : Int) : List UInt8 := n.repr.toByteArray.data.toList
+def decimalBytes (n : Int) : List UInt8 := Lynx.Conversions.signedRadix 10 n
 
 private theorem decimalSegment (n : Int) :
     Erlang.erlang.«integer_to_binary/1» (.integer n) = .ok (wireBytes (decimalBytes n)) := rfl

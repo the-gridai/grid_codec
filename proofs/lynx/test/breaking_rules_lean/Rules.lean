@@ -12,7 +12,7 @@ namespace GridCodecProofs.BreakingRules
 open Lynx
 
 /-- The decimal text of an integer, as `integer_to_binary/1` writes it. -/
-def digits (n : Int) : ByteArray := (toString n).toUTF8
+def digits (n : Int) : ByteArray := ⟨(Lynx.Conversions.signedRadix 10 n).toArray⟩
 
 /-- Interpolating an integer writes its decimal text. -/
 theorem text (dispatcher : Dispatcher) (n : Int) :
@@ -60,17 +60,17 @@ open Elixir.GridCodec.Breaking.Rules.Wire
 /-- Struct rules only see removed and changed structs. -/
 theorem structs (dispatcher : Dispatcher) (issues old new path : Term) :
     «check_structs/3» dispatcher issues (headerDiff old new) path = .ok issues := by
-  cbv <;> simp only [Term.mapEntries_nil] <;> cbv
+  cbv <;> simp only [Term.mapEntries_nil, GridCodecProofs.enumeration_nil] <;> cbv
 
 /-- Enum rules only see changed enums. -/
 theorem enums (dispatcher : Dispatcher) (issues old new path : Term) :
     «check_enums/3» dispatcher issues (headerDiff old new) path = .ok issues := by
-  cbv <;> simp only [Term.mapEntries_nil] <;> cbv
+  cbv <;> simp only [Term.mapEntries_nil, GridCodecProofs.enumeration_nil] <;> cbv
 
 /-- Custom type rules only see changed types. -/
 theorem types (dispatcher : Dispatcher) (issues old new path : Term) :
     «check_custom_types/3» dispatcher issues (headerDiff old new) path = .ok issues := by
-  cbv <;> simp only [Term.mapEntries_nil] <;> cbv
+  cbv <;> simp only [Term.mapEntries_nil, GridCodecProofs.enumeration_nil] <;> cbv
 
 end Wire
 
@@ -82,31 +82,31 @@ declarations. -/
 
 theorem structRenames (dispatcher : Dispatcher) (issues old new path : Term) :
     «check_struct_renames/3» dispatcher issues (headerDiff old new) path = .ok issues := by
-  cbv <;> simp only [Term.mapEntries_nil] <;> cbv <;> simp only [Term.mapEntries_nil] <;> cbv
+  cbv <;> simp only [Term.mapEntries_nil, GridCodecProofs.enumeration_nil] <;> cbv <;> simp only [Term.mapEntries_nil, GridCodecProofs.enumeration_nil] <;> cbv
 
 theorem fieldRenames (dispatcher : Dispatcher) (issues old new path : Term) :
     «check_field_renames/3» dispatcher issues (headerDiff old new) path = .ok issues := by
-  cbv <;> simp only [Term.mapEntries_nil] <;> cbv
+  cbv <;> simp only [Term.mapEntries_nil, GridCodecProofs.enumeration_nil] <;> cbv
 
 theorem fieldDefaultChanges (dispatcher : Dispatcher) (issues old new path : Term) :
     «check_field_default_changes/3» dispatcher issues (headerDiff old new) path = .ok issues := by
-  cbv <;> simp only [Term.mapEntries_nil] <;> cbv
+  cbv <;> simp only [Term.mapEntries_nil, GridCodecProofs.enumeration_nil] <;> cbv
 
 theorem fieldMadeRequired (dispatcher : Dispatcher) (issues old new path : Term) :
     «check_field_made_required/3» dispatcher issues (headerDiff old new) path = .ok issues := by
-  cbv <;> simp only [Term.mapEntries_nil] <;> cbv
+  cbv <;> simp only [Term.mapEntries_nil, GridCodecProofs.enumeration_nil] <;> cbv
 
 theorem enumRenames (dispatcher : Dispatcher) (issues old new path : Term) :
     «check_enum_renames/3» dispatcher issues (headerDiff old new) path = .ok issues := by
-  cbv <;> simp only [Term.mapEntries_nil] <;> cbv
+  cbv <;> simp only [Term.mapEntries_nil, GridCodecProofs.enumeration_nil] <;> cbv
 
 theorem enumValueRenames (dispatcher : Dispatcher) (issues old new path : Term) :
     «check_enum_value_renames/3» dispatcher issues (headerDiff old new) path = .ok issues := by
-  cbv <;> simp only [Term.mapEntries_nil] <;> cbv
+  cbv <;> simp only [Term.mapEntries_nil, GridCodecProofs.enumeration_nil] <;> cbv
 
 theorem typeRenames (dispatcher : Dispatcher) (issues old new path : Term) :
     «check_type_renames/3» dispatcher issues (headerDiff old new) path = .ok issues := by
-  cbv <;> simp only [Term.mapEntries_nil] <;> cbv
+  cbv <;> simp only [Term.mapEntries_nil, GridCodecProofs.enumeration_nil] <;> cbv
 
 end Source
 

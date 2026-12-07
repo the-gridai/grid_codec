@@ -45,7 +45,7 @@ defmodule GridCodec.Lynx.LookupTest do
 
     law filtered_lists_keep_matching_entries_in_order(entries, side),
       requires: maps?(entries),
-      expects: Lookup.build_group(entries, listing(side)) === {:ok, kept(entries, side)},
+      ensures: Lookup.build_group(entries, listing(side)) === {:ok, kept(entries, side)},
       proof: ~LEAN"""
       refine ⟨1, fun depth deep => ?_⟩
       obtain ⟨k, rfl⟩ : ∃ k, depth = k + 1 := ⟨depth - 1, by omega⟩
@@ -55,7 +55,7 @@ defmodule GridCodec.Lynx.LookupTest do
 
     law keyed_maps_keep_the_last_entry_per_key(entries),
       requires: maps?(entries),
-      expects: Lookup.build_group(entries, keyed()) === {:ok, indexed(entries, %{})},
+      ensures: Lookup.build_group(entries, keyed()) === {:ok, indexed(entries, %{})},
       proof: ~LEAN"""
       refine ⟨1, fun depth deep => ?_⟩
       obtain ⟨k, rfl⟩ : ∃ k, depth = k + 1 := ⟨depth - 1, by omega⟩

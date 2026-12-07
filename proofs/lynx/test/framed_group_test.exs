@@ -84,7 +84,7 @@ defmodule GridCodec.Lynx.FramedGroupTest do
 
     law framed_group_walk_matches_the_wire_format(input),
       requires: is_binary(input),
-      expects: outcome(input) === reference(input),
+      ensures: outcome(input) === reference(input),
       proof: ~LEAN"""
       cases input <;>
         simp [«framed_group_walk_matches_the_wire_format:requires/1», Erlang.erlang.«is_binary/1»] at requires

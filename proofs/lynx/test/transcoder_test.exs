@@ -55,7 +55,7 @@ defmodule GridCodec.Lynx.TranscoderTest do
 
     law unvalidated_modes_map_every_framed_binary(wire),
       requires: is_binary(wire) and byte_size(wire) >= 10,
-      expects: unvalidated(wire),
+      ensures: unvalidated(wire),
       proof: ~LEAN"""
       cases wire <;>
         simp [«unvalidated_modes_map_every_framed_binary:requires/1», Erlang.erlang.«is_binary/1»]
@@ -76,7 +76,7 @@ defmodule GridCodec.Lynx.TranscoderTest do
 
     law source_validation_gates_codec_binaries(payload),
       requires: is_binary(payload) and byte_size(payload) >= 2,
-      expects: gated_modes(@header <> payload),
+      ensures: gated_modes(@header <> payload),
       proof: ~LEAN"exact GridCodecProofs.Transcoder.gatedLaw payload requires"
   end
 end

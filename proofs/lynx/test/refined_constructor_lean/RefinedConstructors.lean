@@ -61,7 +61,7 @@ def mergedBindings (value cache : Term) : List (Term × Term) :=
 
 local macro "evaluate" : tactic => `(tactic| first
   | (cbv; done)
-  | (cbv <;> simp only [Lynx.Term.mapEntries_singleton] <;> cbv)
+  | (cbv <;> simp only [Lynx.Term.mapEntries_singleton, GridCodecProofs.enumeration_singleton] <;> cbv)
   | cbv)
 
 def word (value : Term) : Term := Term.list [.tuple #[.atom "value", value]]
@@ -120,11 +120,11 @@ private theorem mergedShape (cache value : Term) :
 
 private theorem normalized (extra : Nat) (value : Term) :
     «__normalize_keys__/1» (dispatch extra) (attrs value) = .ok (attrs value) := by
-  cbv <;> simp only [Lynx.Term.mapEntries_singleton] <;> cbv
+  cbv <;> simp only [Lynx.Term.mapEntries_singleton, GridCodecProofs.enumeration_singleton] <;> cbv
 
 private theorem normalizedString (extra : Nat) (value : Term) :
     «__normalize_keys__/1» (dispatch extra) (stringAttrs value) = .ok (attrs value) := by
-  cbv <;> simp only [Lynx.Term.mapEntries_singleton] <;> cbv
+  cbv <;> simp only [Lynx.Term.mapEntries_singleton, GridCodecProofs.enumeration_singleton] <;> cbv
 
 private theorem keywordAttrs (extra : Nat) (value : Term) :
     Elixir.Map.«new/1» (dispatch extra) (word value) = .ok (attrs value) := by

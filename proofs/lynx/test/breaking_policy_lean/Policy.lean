@@ -60,6 +60,43 @@ def docsBindings : List (Term × Term) :=
       (.atom "DOC_GROUP_FIELD_DOC_CHANGED", .atom "warning"),
       (.atom "DOC_GROUP_FIELD_DOC_REMOVED", .atom "warning")]
 
+/-- Lookups in the documentation severity table, by cases on the queried rule.
+Each named rule is substituted and both lookups computed, and every other query
+misses both tables, so the work does not depend on the order the BEAM lists the
+translated map literal in, which follows atom creation order. -/
+macro "docs_lookups" : tactic => `(tactic| (
+  intro q
+  cases q
+  case atom name =>
+    by_cases h0 : name = "DOC_FIELD_DOC_ADDED"
+    · subst h0; simp [GridCodecProofs.lookup_cons, GridCodecProofs.lookup_nil]
+    by_cases h1 : name = "DOC_GROUP_DOC_ADDED"
+    · subst h1; simp [GridCodecProofs.lookup_cons, GridCodecProofs.lookup_nil]
+    by_cases h2 : name = "DOC_GROUP_FIELD_DOC_ADDED"
+    · subst h2; simp [GridCodecProofs.lookup_cons, GridCodecProofs.lookup_nil]
+    by_cases h3 : name = "DOC_ENUM_VALUE_DOC_ADDED"
+    · subst h3; simp [GridCodecProofs.lookup_cons, GridCodecProofs.lookup_nil]
+    by_cases h4 : name = "DOC_FIELD_DOC_CHANGED"
+    · subst h4; simp [GridCodecProofs.lookup_cons, GridCodecProofs.lookup_nil]
+    by_cases h5 : name = "DOC_ENUM_VALUE_DOC_CHANGED"
+    · subst h5; simp [GridCodecProofs.lookup_cons, GridCodecProofs.lookup_nil]
+    by_cases h6 : name = "DOC_ENUM_VALUE_DOC_REMOVED"
+    · subst h6; simp [GridCodecProofs.lookup_cons, GridCodecProofs.lookup_nil]
+    by_cases h7 : name = "DOC_FIELD_DOC_REMOVED"
+    · subst h7; simp [GridCodecProofs.lookup_cons, GridCodecProofs.lookup_nil]
+    by_cases h8 : name = "DOC_GROUP_DOC_CHANGED"
+    · subst h8; simp [GridCodecProofs.lookup_cons, GridCodecProofs.lookup_nil]
+    by_cases h9 : name = "DOC_GROUP_DOC_REMOVED"
+    · subst h9; simp [GridCodecProofs.lookup_cons, GridCodecProofs.lookup_nil]
+    by_cases h10 : name = "DOC_GROUP_FIELD_DOC_CHANGED"
+    · subst h10; simp [GridCodecProofs.lookup_cons, GridCodecProofs.lookup_nil]
+    by_cases h11 : name = "DOC_GROUP_FIELD_DOC_REMOVED"
+    · subst h11; simp [GridCodecProofs.lookup_cons, GridCodecProofs.lookup_nil]
+    simp only [GridCodecProofs.lookup_cons, GridCodecProofs.lookup_nil,
+      Lynx.Term.compareExact_eq_atom, Lynx.Term.atom.injEq, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, ite_false]
+  all_goals simp only [GridCodecProofs.lookup_cons, GridCodecProofs.lookup_nil,
+    Lynx.Term.compareExact_eq_atom, reduceCtorEq, ite_false]))
+
 theorem docsDefault (entries : List (Term × Term))
     (same : ∀ q, Term.mapLookup entries q = Term.mapLookup docsBindings q) (rule : Term) :
     Elixir.Map.«get/3» (.map entries) rule (.atom "warning") =
@@ -102,7 +139,7 @@ theorem defaults (rule category : Term) :
     Elixir.GridCodec.Breaking.Policy.«default_severity/2» rule category =
       «default/2» rule category := by
   simp only [Elixir.GridCodec.Breaking.Policy.«default_severity/2», «default/2»]
-  simp (disch := (simp only [docsBindings]; map_lookups)) only [docsDefault]
+  simp (disch := (simp only [docsBindings]; docs_lookups)) only [docsDefault]
   split <;> split <;> simp_all [added, isAtom_iff]
   all_goals
     rename_i added

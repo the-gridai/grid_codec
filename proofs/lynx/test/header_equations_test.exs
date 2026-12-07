@@ -107,7 +107,7 @@ defmodule GridCodec.Lynx.HeaderEquationsTest do
 
     laws "header proof by reduction", options: [maxRecDepth: 8192, maxHeartbeats: 2_000_000] do
       law header_by_reduction,
-        expects: Header.decode(@wire) === @expected,
+        ensures: Header.decode(@wire) === @expected,
         proof: ~LEAN"rfl"
     end
 
@@ -116,7 +116,7 @@ defmodule GridCodec.Lynx.HeaderEquationsTest do
       prelude "lean"
 
       law header_by_equations,
-        expects: Header.decode(@wire) === @expected,
+        ensures: Header.decode(@wire) === @expected,
         proof: %{
           @decoder_equations
           | source: @decoder_equations.source <> @concrete_equations.source
@@ -129,7 +129,7 @@ defmodule GridCodec.Lynx.HeaderEquationsTest do
 
     law every_header_preserves_fields_and_suffix(input),
       requires: is_binary(input) and byte_size(input) >= 8,
-      expects: Header.decode(input) === expected_from_octets(input),
+      ensures: Header.decode(input) === expected_from_octets(input),
       proof: %{
         @decoder_equations
         | source: @decoder_equations.source <> @symbolic_equations.source

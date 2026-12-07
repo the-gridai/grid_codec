@@ -96,7 +96,7 @@ defmodule GridCodec.Lynx.FixedGroupErrorsTest do
           null_block
         ),
         requires: is_binary(bytes) and malformed?(bytes),
-        expects:
+        ensures:
           outcomes(bytes, entry_decoder, batch_decoder, reader_width, null_block) ===
             expected_outcomes(bytes),
         proof: ~LEAN"""

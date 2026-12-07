@@ -248,7 +248,7 @@ theorem strictWriters (data size : Term)
         with «char_array_strict_writers_pad_every_in_range_field:ensures/2» «strict/2»
         «direct_strict/2» «field_strict/2»
 
-private def decimalBytes (n : Int) : List UInt8 := n.repr.toByteArray.data.toList
+private def decimalBytes (n : Int) : List UInt8 := Lynx.Conversions.signedRadix 10 n
 
 private theorem decimalSegment (n : Int) :
     Erlang.erlang.«integer_to_binary/1» (.integer n) = .ok (wireBytes (decimalBytes n)) := rfl

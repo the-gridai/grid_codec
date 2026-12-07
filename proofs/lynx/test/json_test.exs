@@ -53,7 +53,7 @@ defmodule GridCodec.Lynx.JsonTest do
 
     law maps_build_the_struct_their_fields_name(map, header),
       requires: is_map(map),
-      expects:
+      ensures:
         Json.from_map(map, JsonEcho) === {:ok, {built(map), [header: true]}} and
           Json.from_map(map, JsonEcho, header: header) === {:ok, {built(map), [header: header]}},
       proof: ~LEAN"""
@@ -81,7 +81,7 @@ defmodule GridCodec.Lynx.JsonTest do
 
     law to_map_is_decode_without_the_struct_tag(binary),
       requires: is_binary(binary),
-      expects: Json.to_map(binary, schema: JsonEcho) === plain(JsonEcho.decode(binary)),
+      ensures: Json.to_map(binary, schema: JsonEcho) === plain(JsonEcho.decode(binary)),
       proof: ~LEAN"""
       cases binary
       case bitstring bytes last valid =>

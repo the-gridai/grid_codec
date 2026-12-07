@@ -56,7 +56,7 @@ defmodule GridCodec.Lynx.PresenceTest do
 
     law decode_applies_presence_rules(wire),
       requires: is_binary(wire) and byte_size(wire) >= 4,
-      expects: PresenceOctets.decode(wire, header: false) === decoded(wire),
+      ensures: PresenceOctets.decode(wire, header: false) === decoded(wire),
       proof: ~LEAN"""
       cases wire <;>
         simp [«decode_applies_presence_rules:requires/1», Erlang.erlang.«is_binary/1»] at requires
@@ -77,7 +77,7 @@ defmodule GridCodec.Lynx.PresenceTest do
       requires:
         is_integer(id) and id >= 0 and id <= 254 and is_integer(count) and count >= 0 and
           count <= 255 and is_integer(plain) and plain >= 0 and plain <= 255,
-      expects:
+      ensures:
         PresenceOctets.encode(
           %PresenceOctets{
             id: id,

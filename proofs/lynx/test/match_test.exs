@@ -43,7 +43,7 @@ defmodule GridCodec.Lynx.MatchTest do
 
     law framed_predicates_evaluate_the_guard_on_field_values(wire),
       requires: is_binary(wire) and byte_size(wire) >= 10,
-      expects:
+      ensures:
         (
           {count, _flag} = framed(wire)
 
@@ -69,7 +69,7 @@ defmodule GridCodec.Lynx.MatchTest do
 
     law payload_predicates_read_from_offset_zero(wire),
       requires: is_binary(wire),
-      expects: OctetMatches.payload_seven?(wire) === (payload(wire) == 7),
+      ensures: OctetMatches.payload_seven?(wire) === (payload(wire) == 7),
       proof: ~LEAN"""
       cases wire <;>
         simp [«payload_predicates_read_from_offset_zero:requires/1», Erlang.erlang.«is_binary/1»]
@@ -84,7 +84,7 @@ defmodule GridCodec.Lynx.MatchTest do
 
     law selectors_return_the_bound_fields(wire),
       requires: is_binary(wire) and byte_size(wire) >= 10,
-      expects: OctetMatches.enabled_count(wire) === selected(framed(wire)),
+      ensures: OctetMatches.enabled_count(wire) === selected(framed(wire)),
       proof: ~LEAN"""
       cases wire <;>
         simp [«selectors_return_the_bound_fields:requires/1», Erlang.erlang.«is_binary/1»]
@@ -105,14 +105,14 @@ defmodule GridCodec.Lynx.MatchTest do
 
     law predicates_reject_terms_too_short_for_their_fields(wire),
       requires: not is_binary(wire) or byte_size(wire) < 9,
-      expects: OctetMatches.seven?(wire) === false and OctetMatches.above_three?(wire) === false,
+      ensures: OctetMatches.seven?(wire) === false and OctetMatches.above_three?(wire) === false,
       proof: ~LEAN"""
       exact GridCodecProofs.MatchPredicates.shortPredicates wire requires
       """
 
     law selectors_reject_terms_too_short_for_their_fields(wire),
       requires: not is_binary(wire) or byte_size(wire) < 10,
-      expects: OctetMatches.enabled_count(wire) === :no_match,
+      ensures: OctetMatches.enabled_count(wire) === :no_match,
       proof: ~LEAN"""
       exact GridCodecProofs.MatchPredicates.shortSelector wire requires
       """

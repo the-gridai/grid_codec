@@ -43,7 +43,7 @@ defmodule GridCodec.Lynx.DispatchTest do
 
     law lookup_finds_exactly_the_registered_pairs(schema, template),
       requires: is_integer(schema) and is_integer(template),
-      expects: OctetDispatch.lookup(schema, template) === registered(schema, template),
+      ensures: OctetDispatch.lookup(schema, template) === registered(schema, template),
       proof: ~LEAN"""
       cases schema <;> cases template <;>
         simp [«lookup_finds_exactly_the_registered_pairs:requires/2», Erlang.erlang.«is_integer/1»]
@@ -70,12 +70,12 @@ defmodule GridCodec.Lynx.DispatchTest do
 
     law unknown_pairs_are_rejected(wire),
       requires: is_binary(wire) and byte_size(wire) >= 8 and unknown?(wire),
-      expects: OctetDispatch.decode(wire) === {:error, :unknown_message},
+      ensures: OctetDispatch.decode(wire) === {:error, :unknown_message},
       proof: ~LEAN"exact GridCodecProofs.Dispatch.unknownLaw wire requires"
 
     law newer_versions_are_rejected(wire),
       requires: is_binary(wire) and byte_size(wire) >= 8 and newer?(wire),
-      expects: OctetDispatch.decode(wire) === {:error, {:version_too_new, version(wire), 1}},
+      ensures: OctetDispatch.decode(wire) === {:error, {:version_too_new, version(wire), 1}},
       proof: ~LEAN"exact GridCodecProofs.Dispatch.newerLaw wire requires"
   end
 end

@@ -77,7 +77,7 @@ defmodule GridCodec.Lynx.BreakingRulesTest do
 
     law syntax_changes_are_wire_issues(old, new, path),
       requires: (is_nil(old) or is_integer(old)) and (is_nil(new) or is_integer(new)),
-      expects:
+      ensures:
         Wire.check(header_diff(%Schema{syntax: old}, %Schema{syntax: new}), path) ===
           syntax_issues(old, new, path),
       proof: ~LEAN"""
@@ -123,7 +123,7 @@ defmodule GridCodec.Lynx.BreakingRulesTest do
       requires:
         (is_nil(old_id) or is_integer(old_id)) and (is_nil(new_id) or is_integer(new_id)) and
           is_atom(old_name) and is_atom(new_name),
-      expects:
+      ensures:
         Source.check(
           header_diff(%Schema{id: old_id, name: old_name}, %Schema{id: new_id, name: new_name}),
           path

@@ -41,7 +41,7 @@ defmodule GridCodec.Lynx.TypedFrameRoutingTest do
 
     law typed_frames_select_the_indexed_tag_and_payload(suffix),
       requires: is_binary(suffix),
-      expects: selected_frame(suffix) === {:ok, {0x5432AB10, 17, %{second: <<198, 77>>}}},
+      ensures: selected_frame(suffix) === {:ok, {0x5432AB10, 17, %{second: <<198, 77>>}}},
       proof: ~LEAN"""
       open _root_.Lynx _root_.Lynx.Term.Bitstring GridCodecProofs in
       exact (by

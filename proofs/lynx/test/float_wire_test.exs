@@ -92,7 +92,7 @@ defmodule GridCodec.Lynx.FloatWireTest do
 
     law f64_writers_emit_the_float_or_the_null_sentinel(v),
       requires: is_float(v),
-      expects:
+      ensures:
         put_64_little(%{x: v}) === <<v::float-little-64>> and
           put_64_big(%{x: v}) === <<v::float-big-64>> and
           put_64_little(%{x: nil}) === <<0x7FF8000000000000::little-64>> and
@@ -117,7 +117,7 @@ defmodule GridCodec.Lynx.FloatWireTest do
 
     law f32_writers_emit_the_rounded_float_or_the_null_sentinel(v),
       requires: is_float(v),
-      expects:
+      ensures:
         put_32_little(%{x: v}) === <<v::float-little-32>> and
           put_32_big(%{x: v}) === <<v::float-big-32>> and
           put_32_little(%{x: nil}) === <<0x7FC00000::little-32>> and
@@ -142,7 +142,7 @@ defmodule GridCodec.Lynx.FloatWireTest do
 
     law f64_words_read_back_bit_exactly_or_as_nil(word),
       requires: word?(word, 18_446_744_073_709_551_616),
-      expects:
+      ensures:
         F64.from_bits(word) === nil === (rem(div(word, 4_503_599_627_370_496), 2048) === 2047) and
           reencodes_64?(F64.from_bits(word), word),
       proof: ~LEAN"""
@@ -167,7 +167,7 @@ defmodule GridCodec.Lynx.FloatWireTest do
 
     law f64_getters_and_decoders_read_the_word_at_every_offset(input, offset),
       requires: complete?(input, offset, 8),
-      expects:
+      ensures:
         (
           little = F64.from_bits(word_64_little(input, offset))
           big = F64.from_bits(word_64_big(input, offset))
@@ -208,7 +208,7 @@ defmodule GridCodec.Lynx.FloatWireTest do
 
     law f32_getters_and_decoders_read_the_word_at_every_offset(input, offset),
       requires: complete?(input, offset, 4),
-      expects:
+      ensures:
         (
           little = F32.from_bits(word_32_little(input, offset))
           big = F32.from_bits(word_32_big(input, offset))
@@ -249,7 +249,7 @@ defmodule GridCodec.Lynx.FloatWireTest do
 
     law f32_words_read_as_the_beam_reads_float_segments(word),
       requires: word?(word, 4_294_967_296),
-      expects:
+      ensures:
         F32.from_bits(word) ===
           (case <<word::32>> do
              <<float::float-32>> -> float

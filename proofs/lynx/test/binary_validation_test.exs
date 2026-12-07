@@ -46,7 +46,7 @@ defmodule GridCodec.Lynx.BinaryValidationTest do
       requires:
         is_integer(lower) and lower >= 0 and lower <= 255 and
           is_integer(upper) and upper >= 0 and upper <= 255 and is_binary(suffix),
-      expects:
+      ensures:
         (
           record = %OrderedOctets{lower: decoded(lower), upper: decoded(upper)}
           payload = <<lower, upper, suffix::binary>>
@@ -60,12 +60,12 @@ defmodule GridCodec.Lynx.BinaryValidationTest do
 
     law binary_validation_rejects_every_short_comparison_payload(input),
       requires: is_binary(input) and byte_size(input) < 2,
-      expects: OrderedOctets.validate_binary(input, header: false) === {:error, :invalid_binary},
+      ensures: OrderedOctets.validate_binary(input, header: false) === {:error, :invalid_binary},
       proof: ~LEAN"exact GridCodecProofs.OrderedOctetValidation.rejectsShort input requires"
 
     law binary_validation_pads_missing_writer_fields_independently_of_suffix(lower, suffix),
       requires: is_integer(lower) and lower >= 0 and lower <= 255 and is_binary(suffix),
-      expects:
+      ensures:
         OrderedOctets.validate_binary(
           <<1::little-16, 506::little-16, 113::little-16, 1::little-16, lower, suffix::binary>>
         ) === :ok,

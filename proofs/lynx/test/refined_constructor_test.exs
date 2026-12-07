@@ -50,7 +50,7 @@ defmodule GridCodec.Lynx.RefinedConstructorTest do
 
     law refined_new_checks_octets_and_initializes_the_virtual_default(value),
       requires: is_nil(value) or (is_integer(value) and value >= 0 and value <= 255),
-      expects:
+      ensures:
         observed(ConstructedRefinedOctet.new(%{value: value})) === reference(value, :cold) and
           observed(ConstructedRefinedOctet.new(%{"value" => value})) === reference(value, :cold) and
           observed(ConstructedRefinedOctet.new(value: value)) === reference(value, :cold),
@@ -58,7 +58,7 @@ defmodule GridCodec.Lynx.RefinedConstructorTest do
 
     law refined_update_checks_octets_and_preserves_runtime_virtuals(value, cache),
       requires: is_nil(value) or (is_integer(value) and value >= 0 and value <= 255),
-      expects:
+      ensures:
         (
           existing = existing(cache)
 

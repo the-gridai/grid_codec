@@ -15,7 +15,7 @@ defmodule GridCodec.Lynx.MixProject do
     case System.get_env("LYNX_LOCAL") do
       nil ->
         {:lynx,
-         github: "josevalim/lynx", ref: "97be49143f975f9c5b1373e5d5f8713972d9ab16", only: :test}
+         github: "josevalim/lynx", ref: "36666b6997fb33e249d68366fc61a505cfa06031", only: :test}
 
       path ->
         {:lynx, path: Path.expand(path), only: :test}

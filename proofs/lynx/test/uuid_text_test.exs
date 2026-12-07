@@ -163,7 +163,7 @@ defmodule GridCodec.Lynx.UuidTextTest do
             nibble?(n21) and nibble?(n22) and nibble?(n23) and nibble?(n24) and nibble?(n25) and
             nibble?(n26) and nibble?(n27) and nibble?(n28) and nibble?(n29) and nibble?(n30) and
             nibble?(n31) and nibble?(n32),
-        expects:
+        ensures:
           UUIDString.format_uuid(
             <<n1::4, n2::4, n3::4, n4::4, n5::4, n6::4, n7::4, n8::4, n9::4, n10::4, n11::4,
               n12::4, n13::4, n14::4, n15::4, n16::4, n17::4, n18::4, n19::4, n20::4, n21::4,
@@ -241,7 +241,7 @@ defmodule GridCodec.Lynx.UuidTextTest do
 
     law raw_uuid_getters_return_the_field_or_nil(input, offset, endian),
       requires: complete_field?(input, offset),
-      expects:
+      ensures:
         UUID.get_value(input, offset, endian) === raw_reference(input, offset) and
           raw_get(input, offset) === raw_reference(input, offset),
       proof: ~LEAN"""
@@ -255,7 +255,7 @@ defmodule GridCodec.Lynx.UuidTextTest do
 
     law text_uuid_getters_format_the_field_or_return_nil(input, offset, endian),
       requires: complete_field?(input, offset),
-      expects:
+      ensures:
         UUIDString.get_value(input, offset, endian) === text_reference(input, offset) and
           text_get(input, offset) === text_reference(input, offset),
       proof: ~LEAN"""
@@ -308,7 +308,7 @@ defmodule GridCodec.Lynx.UuidTextTest do
             hex?(c20) and hex?(c21) and hex?(c22) and hex?(c23) and hex?(c24) and hex?(c25) and
             hex?(c26) and hex?(c27) and hex?(c28) and hex?(c29) and hex?(c30) and hex?(c31) and
             hex?(c32),
-        expects:
+        ensures:
           UUIDString.parse_uuid_string!(
             <<c1, c2, c3, c4, c5, c6, c7, c8, ?-, c9, c10, c11, c12, ?-, c13, c14, c15, c16, ?-,
               c17, c18, c19, c20, ?-, c21, c22, c23, c24, c25, c26, c27, c28, c29, c30, c31, c32>>
@@ -441,7 +441,7 @@ defmodule GridCodec.Lynx.UuidTextTest do
             hex?(c20) and hex?(c21) and hex?(c22) and hex?(c23) and hex?(c24) and hex?(c25) and
             hex?(c26) and hex?(c27) and hex?(c28) and hex?(c29) and hex?(c30) and hex?(c31) and
             hex?(c32),
-        expects:
+        ensures:
           UUIDString.parse_uuid_nodash!(
             <<c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17, c18,
               c19, c20, c21, c22, c23, c24, c25, c26, c27, c28, c29, c30, c31, c32>>
@@ -535,7 +535,7 @@ defmodule GridCodec.Lynx.UuidTextTest do
 
     law raw_writers_store_the_field_or_zeros(value),
       requires: raw_or_nil?(value),
-      expects:
+      ensures:
         raw_put(%{id: value}) === if(value == nil, do: <<0::128>>, else: value) and
           raw_put(%{}) === <<0::128>>,
       proof: ~LEAN"""
@@ -550,7 +550,7 @@ defmodule GridCodec.Lynx.UuidTextTest do
 
     law text_writers_store_raw_fields_or_zeros(value),
       requires: raw_or_nil?(value),
-      expects:
+      ensures:
         text_put(%{id: value}) === if(value == nil, do: <<0::128>>, else: value) and
           text_put(%{}) === <<0::128>>,
       proof: ~LEAN"""
@@ -605,7 +605,7 @@ defmodule GridCodec.Lynx.UuidTextTest do
             hex?(c20) and hex?(c21) and hex?(c22) and hex?(c23) and hex?(c24) and hex?(c25) and
             hex?(c26) and hex?(c27) and hex?(c28) and hex?(c29) and hex?(c30) and hex?(c31) and
             hex?(c32),
-        expects:
+        ensures:
           text_put(%{
             id:
               <<c1, c2, c3, c4, c5, c6, c7, c8, ?-, c9, c10, c11, c12, ?-, c13, c14, c15, c16, ?-,
@@ -752,7 +752,7 @@ defmodule GridCodec.Lynx.UuidTextTest do
             hex?(c20) and hex?(c21) and hex?(c22) and hex?(c23) and hex?(c24) and hex?(c25) and
             hex?(c26) and hex?(c27) and hex?(c28) and hex?(c29) and hex?(c30) and hex?(c31) and
             hex?(c32),
-        expects:
+        ensures:
           text_put(%{
             id:
               <<c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17, c18,
@@ -859,7 +859,7 @@ defmodule GridCodec.Lynx.UuidTextTest do
 
     law raw_decoders_return_the_field_or_nil(field),
       requires: uuid?(field),
-      expects: raw_decode(field) === if(field == <<0::128>>, do: nil, else: field),
+      ensures: raw_decode(field) === if(field == <<0::128>>, do: nil, else: field),
       proof: ~LEAN"""
       obtain ⟨bytes, size, rfl⟩ := GridCodecProofs.UuidText.uuidOf field requires
       obtain ⟨p, equal⟩ := GridCodecProofs.UuidText.equalBool (GridCodecProofs.wireBytes bytes)
@@ -871,7 +871,7 @@ defmodule GridCodec.Lynx.UuidTextTest do
 
     law text_decoders_format_the_field_or_return_nil(field),
       requires: uuid?(field),
-      expects:
+      ensures:
         text_decode(field) ===
           if(field == <<0::128>>, do: nil, else: UUIDString.format_uuid(field)),
       proof: ~LEAN"""
@@ -886,7 +886,7 @@ defmodule GridCodec.Lynx.UuidTextTest do
 
     law prefixed_getters_return_nil_only_for_the_null_sentinel(input, offset),
       requires: complete_prefixed?(input, offset),
-      expects: prefixed_get(input, offset) === prefixed_reference(input, offset),
+      ensures: prefixed_get(input, offset) === prefixed_reference(input, offset),
       proof: ~LEAN"""
       obtain ⟨bytes, index, rfl, rfl, fits⟩ :=
         GridCodecProofs.UuidText.completePrefixed input offset requires
@@ -897,7 +897,7 @@ defmodule GridCodec.Lynx.UuidTextTest do
 
     law prefixed_decoders_ignore_the_tag_outside_the_null_sentinel(field),
       requires: prefixed?(field),
-      expects:
+      ensures:
         prefixed_decode(field) ===
           if(field == <<0, 0::128>>,
             do: nil,
@@ -978,7 +978,7 @@ defmodule GridCodec.Lynx.UuidTextTest do
             hex?(c15) and hex?(c16) and hex?(c17) and hex?(c18) and hex?(c19) and hex?(c20) and
             hex?(c21) and hex?(c22) and hex?(c23) and hex?(c24) and hex?(c25) and hex?(c26) and
             hex?(c27) and hex?(c28) and hex?(c29) and hex?(c30) and hex?(c31) and hex?(c32),
-        expects:
+        ensures:
           prefixed_put(%{
             id:
               <<p1, p2, p3, p4, p5, c1, c2, c3, c4, c5, c6, c7, c8, ?-, c9, c10, c11, c12, ?-,

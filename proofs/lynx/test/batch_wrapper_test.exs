@@ -25,7 +25,7 @@ defmodule GridCodec.Lynx.BatchWrapperTest do
     cutoff_impls(Enumerable, except: [List])
 
     law wrappers_record_strategy_and_tag_maps(count, size, binary),
-      expects:
+      ensures:
         (
           tags = %{1 => GridCodec.Lynx.OctetRecord, 2 => GridCodec.Lynx.OrderedOctets}
           modules = %{GridCodec.Lynx.OctetRecord => 1, GridCodec.Lynx.OrderedOctets => 2}
@@ -45,7 +45,7 @@ defmodule GridCodec.Lynx.BatchWrapperTest do
 
     law counts_and_sizes_come_from_the_selected_strategy(count, size, binary),
       requires: is_integer(count) and is_integer(size) and is_binary(binary),
-      expects:
+      ensures:
         Batch.count(padded(count, size, binary)) === count and
           Batch.count(framed(count, binary)) === count and
           Batch.wire_size(padded(count, size, binary)) === 4 + count * size and
@@ -88,7 +88,7 @@ defmodule GridCodec.Lynx.BatchWrapperTest do
 
     law out_of_range_reads_report_the_count(count, size, binary, index),
       requires: is_integer(count) and is_integer(index) and (index < 0 or index >= count),
-      expects:
+      ensures:
         Batch.get(padded(count, size, binary), index) ===
           {:error, {:index_out_of_bounds, index, count}} and
           Batch.get(framed(count, binary), index) ===

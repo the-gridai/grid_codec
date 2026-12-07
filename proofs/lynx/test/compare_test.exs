@@ -49,7 +49,7 @@ defmodule GridCodec.Lynx.CompareTest do
 
     law value_comparison_orders_null_first(wire, value),
       requires: is_binary(wire) and byte_size(wire) >= 1 and (is_nil(value) or is_integer(value)),
-      expects:
+      ensures:
         (
           order = order(count(wire), value)
 
@@ -88,7 +88,7 @@ defmodule GridCodec.Lynx.CompareTest do
     law binary_comparison_reads_both_fields(left, right),
       requires:
         is_binary(left) and byte_size(left) >= 1 and is_binary(right) and byte_size(right) >= 1,
-      expects:
+      ensures:
         (
           order = order(count(left), count(right))
 

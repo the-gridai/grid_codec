@@ -97,17 +97,17 @@ defmodule GridCodec.Lynx.CharArrayWriterTest do
 
     law char_array_truncating_writers_emit_exact_width(data, width),
       requires: input?(data, width) and supported?(:maps.get(:value, data, nil)),
-      expects: truncate(data, width) === expected(data, width),
+      ensures: truncate(data, width) === expected(data, width),
       proof: ~LEAN"exact GridCodecProofs.CharArrayWriters.truncateWriters data width requires"
 
     law char_array_strict_writers_pad_every_in_range_field(data, width),
       requires: input?(data, width) and in_range?(:maps.get(:value, data, nil), width),
-      expects: strict(data, width) === expected(data, width),
+      ensures: strict(data, width) === expected(data, width),
       proof: ~LEAN"exact GridCodecProofs.CharArrayWriters.strictWriters data width requires"
 
     law char_array_strict_writers_reject_every_oversized_field(data, width),
       requires: input?(data, width) and too_long?(:maps.get(:value, data, nil), width),
-      expects:
+      ensures:
         overflow_outcomes(data, width) === overflow_reference(:maps.get(:value, data, nil), width),
       proof: ~LEAN"exact GridCodecProofs.CharArrayWriters.overflowWriters data width requires"
   end

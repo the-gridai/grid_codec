@@ -99,10 +99,8 @@ theorem payload (bytes : List UInt8) :
       (.bitstring ⟨bytes.toArray⟩ 0 (valid_aligned _)) = .ok Term.true := by
   cases bytes with
   | nil =>
-    have short := sizeGuardShort [] 1 (by simp)
-    simp [«payload_predicates_read_from_offset_zero:ensures/1», «payload/1», «payload_seven?/1»,
-      short, matchInteger_byte_nil, nilIsNotSeven,
-      Erlang.erlang.«=:=/2_self»]
+    -- The empty binary fails the size guard, so the predicate is false.
+    rfl
   | cons a rest =>
     have readA := matchInteger_byte a rest (valid_aligned _)
     have long := sizeGuard (a :: rest) 1 (by simp; omega)

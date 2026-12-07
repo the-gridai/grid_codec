@@ -43,7 +43,7 @@ def walk : Nat → List UInt8 → Walk
 
 def text (s : String) : List UInt8 := s.toUTF8.data.toList
 
-def digits (n : Int) : List UInt8 := n.repr.toByteArray.data.toList
+def digits (n : Int) : List UInt8 := Lynx.Conversions.signedRadix 10 n
 
 def insufficient (remaining : Int) (rest : List UInt8) : List UInt8 :=
   text "Insufficient framed group data: " ++ digits remaining ++

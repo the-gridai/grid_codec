@@ -50,7 +50,7 @@ theorem argumentError_keys (message : List UInt8) (keys : List Lynx.Term) :
 theorem interpolateInt (n : Int) :
     Elixir.String.Chars.«to_string/1» (.integer n) = Erlang.erlang.«integer_to_binary/1» (.integer n) := rfl
 
-def decimalBytes (n : Int) : List UInt8 := n.repr.toByteArray.data.toList
+def decimalBytes (n : Int) : List UInt8 := Lynx.Conversions.signedRadix 10 n
 
 theorem integer_to_binary_bytes (n : Int) :
     Erlang.erlang.«integer_to_binary/1» (.integer n) = .ok (wireBytes (decimalBytes n)) := rfl

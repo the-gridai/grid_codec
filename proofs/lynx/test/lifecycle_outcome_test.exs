@@ -18,7 +18,7 @@ defmodule GridCodec.Lynx.LifecycleOutcomeTest do
 
     law lifecycle_normalizes_every_hook_result(codec, result),
       requires: is_atom(codec),
-      expects:
+      ensures:
         Lifecycle.normalize_before_encode(codec, result) ===
           specified(codec, result, :invalid_before_encode_return) and
           Lifecycle.normalize_after_decode(codec, result) ===

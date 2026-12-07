@@ -12,7 +12,7 @@ defmodule GridCodec.Lynx.ScalarGroupTest do
     cutoff &Enumerable.reduce/3
 
     law exact_frame_decodes,
-      expects:
+      ensures:
         ScalarLabels.decode(<<1, 0, 0, 0, 4, 0, 2, 0, "ab">>, header: false) ===
           {:ok, %ScalarLabels{labels: ["ab"]}},
       proof: ~LEAN"""
@@ -22,7 +22,7 @@ defmodule GridCodec.Lynx.ScalarGroupTest do
       """
 
     law padded_frame_is_rejected,
-      expects:
+      ensures:
         ScalarLabels.decode(<<1, 0, 0, 0, 5, 0, 2, 0, "ab", 0xEE>>, header: false) ===
           {:error, :invalid_binary},
       proof: ~LEAN"""

@@ -53,7 +53,7 @@ defmodule GridCodec.Lynx.FramingTest do
 
     law fixed_group_preserves_the_exact_suffix(input, reader_width, null_block),
       requires: is_binary(input) and byte_size(input) >= 4 and complete_fixed_group?(input),
-      expects:
+      ensures:
         fixed_group_parser_shapes(input, reader_width, null_block) ===
           fixed_group_parser_reference(input, reader_width, null_block),
       proof: ~LEAN"""
@@ -170,7 +170,7 @@ defmodule GridCodec.Lynx.FramingTest do
     cutoff &ArgumentError.exception/1
 
     law fixed_group_header_and_remainder,
-      expects:
+      ensures:
         (case Group.parse(<<2, 0, 2, 0, 10, 11, 20, 21, 7>>, &decode_entry/1) do
            {:ok, group} ->
              Group.count(group) === 2 and Group.block_length(group) === 2 and
@@ -181,12 +181,12 @@ defmodule GridCodec.Lynx.FramingTest do
          end)
 
     law fixed_group_rejects_truncated_entries,
-      expects:
+      ensures:
         Group.parse(<<2, 0, 2, 0, 10, 11, 20>>, &decode_entry/1) ===
           {:error, {:insufficient_data, 3, 4}}
 
     law pads_legacy_entry_with_only_the_missing_suffix,
-      expects:
+      ensures:
         Group.pad_entry(<<5, 6>>, 2, 4, <<0, 0, 255, 254>>) === <<5, 6, 255, 254>> and
           Group.pad_entry(<<5, 6, 7>>, 3, 2, <<>>) === <<5, 6, 7>>
   end
@@ -197,7 +197,7 @@ defmodule GridCodec.Lynx.FramingTest do
     cutoff &ArgumentError.exception/1
 
     law reads_known_prefixes_at_the_writer_stride,
-      expects:
+      ensures:
         (case Group.parse_with_rest!(
                 <<2, 0, 2, 0, 10, 11, 20, 21, 7>>,
                 &decode_byte/1,
@@ -225,7 +225,7 @@ defmodule GridCodec.Lynx.FramingTest do
     cutoff &ArgumentError.exception/1
 
     law reads_two_variable_length_entries_and_leaves_suffix,
-      expects:
+      ensures:
         Group.parse_framed_with_rest!(
           <<2, 0, 0, 0, 1, 0, 0xA5, 2, 0, 0xBE, 0xEF, 7>>,
           &decode_entry/1
@@ -251,7 +251,7 @@ defmodule GridCodec.Lynx.FramingTest do
     cutoff &Range.size/1
 
     law empty_batch_headers_produce_zero_count,
-      expects:
+      ensures:
         (case {PaddedUnion.decode(<<5, 0, 0, 0>>, []), PerTypeGroups.decode(<<0, 0>>, [])} do
            {{:ok, padded}, {:ok, per_type}} ->
              PaddedUnion.count(padded) === 0 and PerTypeGroups.count(per_type) === 0
@@ -262,11 +262,11 @@ defmodule GridCodec.Lynx.FramingTest do
       proof: ~LEAN"""
       apply GridCodecProofs.at_depth 4
       intro extra
-      cbv <;> simp only [Lynx.Term.mapEntries_nil] <;> cbv
+      cbv <;> simp only [Lynx.Term.mapEntries_nil, GridCodecProofs.enumeration_nil] <;> cbv
       """
 
     law undersized_batch_headers,
-      expects:
+      ensures:
         PaddedUnion.decode(<<>>, []) === {:error, {:insufficient_data, 0, 4}} and
           PerTypeGroups.decode(<<>>, []) === {:error, {:insufficient_data, 0, 2}},
       proof: ~LEAN"""

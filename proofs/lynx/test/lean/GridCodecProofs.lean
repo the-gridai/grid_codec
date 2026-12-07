@@ -477,4 +477,12 @@ theorem segmentOfBits (n : Nat) (bits : List Bool) (size : bits.length = n * 8) 
     rw [← size]; exact full
   simp [fits, whole]
 
+/-- Enumerating an empty map gives no entries, as `cbv` leaves `mapEntries []`. -/
+theorem enumeration_nil : (Lynx.Term.mapEnumeration []).val = [] := Lynx.Term.mapEntries_nil
+
+/-- Enumerating a one-entry map gives that entry. -/
+theorem enumeration_singleton (key value : Lynx.Term) :
+    (Lynx.Term.mapEnumeration [(key, value)]).val = [(key, value)] :=
+  Lynx.Term.mapEntries_singleton key value
+
 end GridCodecProofs

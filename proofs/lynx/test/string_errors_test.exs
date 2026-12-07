@@ -185,7 +185,7 @@ defmodule GridCodec.Lynx.StringErrorsTest do
 
     law longer_strings_reject_lengths_above_their_prefix_limit(bytes),
       requires: is_binary(bytes) and byte_size(bytes) > 65_535,
-      expects: observed_overflows(bytes) === overflow_reference(bytes),
+      ensures: observed_overflows(bytes) === overflow_reference(bytes),
       proof: ~LEAN"""
       cases bytes <;>
         simp [«longer_strings_reject_lengths_above_their_prefix_limit:requires/1», Erlang.erlang.«is_binary/1»] at requires
@@ -260,7 +260,7 @@ defmodule GridCodec.Lynx.StringErrorsTest do
 
     law string_readers_reject_every_short_prefix(bytes),
       requires: is_binary(bytes) and byte_size(bytes) < 4,
-      expects: observed_short_headers(bytes) === short_header_reference(bytes),
+      ensures: observed_short_headers(bytes) === short_header_reference(bytes),
       proof: ~LEAN"""
       cases bytes <;>
         simp [«string_readers_reject_every_short_prefix:requires/1», Erlang.erlang.«is_binary/1»] at requires
@@ -319,7 +319,7 @@ defmodule GridCodec.Lynx.StringErrorsTest do
 
     law string8_rejects_every_truncated_payload(bytes),
       requires: is_binary(bytes) and byte_size(bytes) >= 1 and truncated8?(bytes),
-      expects: observed8(bytes) === expected8(bytes),
+      ensures: observed8(bytes) === expected8(bytes),
       proof: ~LEAN"""
       cases bytes <;>
         simp [«string8_rejects_every_truncated_payload:requires/1», Erlang.erlang.«is_binary/1»] at requires
@@ -388,7 +388,7 @@ defmodule GridCodec.Lynx.StringErrorsTest do
 
     law string16_rejects_every_truncated_payload(bytes),
       requires: is_binary(bytes) and byte_size(bytes) >= 2 and truncated16?(bytes),
-      expects: observed16(bytes) === expected16(bytes),
+      ensures: observed16(bytes) === expected16(bytes),
       proof: ~LEAN"""
       cases bytes <;>
         simp [«string16_rejects_every_truncated_payload:requires/1», Erlang.erlang.«is_binary/1»] at requires
@@ -448,7 +448,7 @@ defmodule GridCodec.Lynx.StringErrorsTest do
 
     law string32_rejects_every_truncated_payload(bytes),
       requires: is_binary(bytes) and byte_size(bytes) >= 4 and truncated32?(bytes),
-      expects: observed32(bytes) === expected32(bytes),
+      ensures: observed32(bytes) === expected32(bytes),
       proof: ~LEAN"""
       cases bytes <;>
         simp [«string32_rejects_every_truncated_payload:requires/1», Erlang.erlang.«is_binary/1»] at requires

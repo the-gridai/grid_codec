@@ -36,7 +36,7 @@ defmodule GridCodec.Lynx.CharArrayReaderTest do
 
     law char_array_decoders_stop_at_first_nul(input, width),
       requires: complete_field?(input, 0, width),
-      expects: decode(input, width) === reference(input, 0, width),
+      ensures: decode(input, width) === reference(input, 0, width),
       proof: ~LEAN"""
       obtain ⟨bytes, offset, size, rfl, zero, rfl, fits⟩ :=
         GridCodecProofs.CharArrayReaders.completeField input (.integer 0) width requires
@@ -47,7 +47,7 @@ defmodule GridCodec.Lynx.CharArrayReaderTest do
 
     law char_array_getters_stop_at_first_nul(input, offset, width),
       requires: complete_field?(input, offset, width),
-      expects: get(input, offset, width) === reference(input, offset, width),
+      ensures: get(input, offset, width) === reference(input, offset, width),
       proof: ~LEAN"""
       obtain ⟨bytes, start, size, rfl, rfl, rfl, fits⟩ :=
         GridCodecProofs.CharArrayReaders.completeField input offset width requires

@@ -55,7 +55,7 @@ or a change to the 52-contract inventory).
 
 | Path | Purpose |
 |------|---------|
-| `proofs/lynx/test/*_test.exs` | `laws` groups: Elixir reference specs (`defp expected_…`), `requires:` domains, `expects:` equations, `proof:` tactics |
+| `proofs/lynx/test/*_test.exs` | `laws` groups: Elixir reference specs (`defp expected_…`), `requires:` domains, `ensures:` equations, `proof:` tactics |
 | `proofs/lynx/test/support/*.ex` | Fixture codecs built with the public `use GridCodec.Struct` DSL, so they go through the same compiler paths as consumer codecs (`OctetRecord`, `OrderedOctets`, `RefinedOctet`, `HookedOctet`, …) |
 | `proofs/lynx/test/lean/GridCodecProofs.lean` | Shared prelude (`prelude "lean"`): `wireBytes`, `matchInteger_wireLE16/32`, `matchBinary_byte_prefix`, `byteSize_wireBytes`, `binaryPart_wireBytes`, `wire_slice`, `matchTail_wireBytes`, `at_depth` |
 | `proofs/lynx/test/*_lean/*.lean` | Per-group postludes (`postlude("header_gate_lean")`) holding the longer Lean proofs a law calls with `exact …` |

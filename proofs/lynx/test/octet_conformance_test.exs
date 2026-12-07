@@ -25,7 +25,7 @@ defmodule GridCodec.Lynx.OctetConformanceTest do
 
     law payload_has_canonical_octets(count),
       requires: is_integer(count) and count >= 0 and count <= 255,
-      expects:
+      ensures:
         OctetRecord.encode(%OctetRecord{count: count_value(count), enabled: false}, header: false) ===
           {:ok, <<count, 0>>} and
           OctetRecord.encode(%OctetRecord{count: count_value(count), enabled: true},
@@ -151,7 +151,7 @@ defmodule GridCodec.Lynx.OctetConformanceTest do
       requires:
         is_integer(count) and count >= 0 and count <= 255 and is_integer(flag) and flag >= 0 and
           flag <= 255 and is_binary(suffix),
-      expects:
+      ensures:
         (
           wire = <<count, flag, suffix::binary>>
 

@@ -213,26 +213,26 @@ defmodule GridCodec.Lynx.BitsetTest do
 
     law bitset_from_integer_keeps_exactly_the_declared_set_bits(value),
       requires: is_integer(value) and value >= 0,
-      expects: from_integers(value) === expected_from_integers(value),
+      ensures: from_integers(value) === expected_from_integers(value),
       proof: ~LEAN"exact GridCodecProofs.BitsetFlags.from_integer_law value requires"
 
     law bitset_getters_read_every_word_in_both_byte_orders(wire, offset, width),
       requires: complete_field?(wire, offset, width),
-      expects: getters(wire, offset, width) === expected_getters(wire, offset, width),
+      ensures: getters(wire, offset, width) === expected_getters(wire, offset, width),
       proof: ~LEAN"exact GridCodecProofs.BitsetFlags.getters_law wire offset width requires"
 
     law bitset_decoders_preserve_every_remainder(wire, width),
       requires: complete_field?(wire, 0, width),
-      expects: observed_decoders(wire, width) === expected_decoders(wire, width),
+      ensures: observed_decoders(wire, width) === expected_decoders(wire, width),
       proof: ~LEAN"exact GridCodecProofs.BitsetFlags.decoders_law wire width requires"
 
     law bitset_standalone_decode_reads_every_little_endian_word(wire, width),
       requires: exact_word?(wire, width),
-      expects: decode_word(wire, width) === expected_word(wire, width),
+      ensures: decode_word(wire, width) === expected_word(wire, width),
       proof: ~LEAN"exact GridCodecProofs.BitsetFlags.word_law wire width requires"
 
     law bitset_writers_store_declared_bits_and_zero_for_absent_values,
-      expects:
+      ensures:
         observed_writers(1) === expected_writers(1) and
           observed_writers(2) === expected_writers(2) and
           observed_writers(4) === expected_writers(4) and
