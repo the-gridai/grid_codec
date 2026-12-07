@@ -20,6 +20,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Float null sentinel** — `:f32` and `:f64` fields write `nil` (or a missing
+  value) as their documented quiet-NaN sentinel and read it back as `nil`.
+  Before, `encode` failed on `nil`, `get_value/3` and getters raised
+  `MatchError` on the sentinel, and adding a float field with `since:` made
+  every older message decode to `{:error, :invalid_binary}`, because
+  version-aware padding inserts the sentinel and BEAM float patterns reject
+  NaN. Float words are now read as integers and converted with
+  `F32.from_bits/1` / `F64.from_bits/1`; every NaN and infinity on the wire
+  reads as `nil`, since the BEAM cannot represent them. Float
+  `wire_format:` fields write the same sentinel for `nil`.
+
+- **Batch counts no longer wrap** — `Batch.PaddedUnion.encode/2` and
+  `Batch.PerTypeGroups.encode/2` raise `ArgumentError` for more than 65,535
+  entries (of one type, for per-type groups), more than 255 types, or an entry
+  wider than the u16 header allows, as `GridCodec.Group` and typed frames
+  already do. Before, 65,537 entries encoded as a batch that decoded with a
+  count of 1. `PaddedUnion.decode/2` also returns
+  `{:error, {:invalid_envelope_size, size, 5}}` for an envelope smaller than
+  its sequence and tag instead of letting `get/2` crash later.
+
 - **`Json.from_map/3` keeps `false` fields** — an atom key holding `false` no
   longer falls through to the string key, which turned the field into `nil`, so
   `to_map/2` followed by `from_map/3` round-trips boolean fields (#39).

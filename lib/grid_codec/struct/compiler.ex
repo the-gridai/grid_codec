@@ -1380,18 +1380,32 @@ defmodule GridCodec.Struct.Compiler do
     domain_val_var = Macro.var(:__wf_val__, __MODULE__)
     conversion_ast = domain_module.encode_to_wire_ast(domain_val_var, type_opts)
 
-    value_ast =
-      quote do
-        case :maps.get(unquote(field_name), unquote(data_var), nil) do
-          nil -> unquote(wire_null)
-          unquote(domain_val_var) -> unquote(conversion_ast)
-        end
-      end
-
     wire_spec = wire_binary_spec(wire_module, endian)
 
-    quote do
-      unquote(value_ast) :: unquote(wire_spec)
+    if wire_null == :nan do
+      # The BEAM cannot build a NaN float segment, so a float wire field writes
+      # its null sentinel as raw bytes.
+      size = wire_module.size()
+      null_bytes = encode_null_to_binary(:nan, size, endian)
+
+      quote do
+        case :maps.get(unquote(field_name), unquote(data_var), nil) do
+          nil -> unquote(null_bytes)
+          unquote(domain_val_var) -> <<unquote(conversion_ast)::unquote(wire_spec)>>
+        end :: binary - size(unquote(size))
+      end
+    else
+      value_ast =
+        quote do
+          case :maps.get(unquote(field_name), unquote(data_var), nil) do
+            nil -> unquote(wire_null)
+            unquote(domain_val_var) -> unquote(conversion_ast)
+          end
+        end
+
+      quote do
+        unquote(value_ast) :: unquote(wire_spec)
+      end
     end
   end
 

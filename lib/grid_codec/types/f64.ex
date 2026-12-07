@@ -35,10 +35,9 @@ defmodule GridCodec.Types.F64 do
 
   ## Special Values
 
-  IEEE 754 defines special values that are preserved:
-  - Positive/negative infinity
-  - NaN (Not a Number)
-  - Positive/negative zero
+  The BEAM has no infinities or NaN, so only finite values (including both
+  zeros) round-trip. `nil` (or `:nan`) is written as the quiet NaN `0x7FF8000000000000`,
+  and every NaN or infinity on the wire reads back as `nil`.
 
   ## Common Use Cases
 
@@ -66,39 +65,60 @@ defmodule GridCodec.Types.F64 do
 
   @impl true
   def encode_ast(field_name, default, endian, data_var) do
-    # Floats are not nullable - nil will cause a runtime error
-    # To support nullable floats, use a wrapper type or treat NaN as null
-    case endian do
-      :little ->
-        quote do
-          :maps.get(unquote(field_name), unquote(data_var), unquote(default)) ::
-            float - little - 64
-        end
+    null = null_binary(endian)
 
-      :big ->
-        quote do
-          :maps.get(unquote(field_name), unquote(data_var), unquote(default)) :: float - big - 64
-        end
+    value =
+      case endian do
+        :little -> quote do: <<v::float-little-64>>
+        :big -> quote do: <<v::float-big-64>>
+      end
+
+    quote do
+      case :maps.get(unquote(field_name), unquote(data_var), unquote(default)) do
+        nil -> unquote(null)
+        :nan -> unquote(null)
+        v -> unquote(value)
+      end :: binary - size(8)
     end
   end
 
   @impl true
   def decode_pattern_ast(var, endian) do
     case endian do
-      :little -> quote do: unquote(var) :: float - little - 64
-      :big -> quote do: unquote(var) :: float - big - 64
+      :little -> quote do: unquote(var) :: unsigned - little - 64
+      :big -> quote do: unquote(var) :: unsigned - big - 64
     end
   end
 
   @impl true
   def decode_value_ast(var) do
     quote do
-      unquote(__MODULE__).maybe_nil(unquote(var))
+      unquote(__MODULE__).from_bits(unquote(var))
+    end
+  end
+
+  @doc """
+  The wire bytes written for `nil`: the quiet NaN `0x7FF8000000000000`, in the given byte order.
+  """
+  @spec null_binary(:little | :big) :: binary()
+  def null_binary(:little), do: <<0x7FF8000000000000::unsigned-little-64>>
+  def null_binary(:big), do: <<0x7FF8000000000000::unsigned-big-64>>
+
+  @doc """
+  Reads a 64-bit IEEE 754 word, already decoded as an unsigned integer in its
+  byte order. Finite values become floats. NaN, the null sentinel, and the
+  infinities have no BEAM representation and read as `nil`.
+  """
+  @spec from_bits(non_neg_integer()) :: float() | nil
+  def from_bits(bits) do
+    case <<bits::unsigned-big-64>> do
+      <<value::float-big-64>> -> value
+      _ -> nil
     end
   end
 
   @doc false
-  # IEEE 754: NaN != NaN is the canonical NaN check
+  # Kept for code compiled against earlier releases.
   # credo:disable-for-next-line Credo.Check.Warning.OperationOnSameValues
   def maybe_nil(v) when is_float(v) and v != v, do: nil
   def maybe_nil(v), do: v
@@ -108,34 +128,35 @@ defmodule GridCodec.Types.F64 do
     case endian do
       :little ->
         quote do
-          <<_::binary-size(unquote(offset)), value::float-little-64, _::binary>> =
+          <<_::binary-size(unquote(offset)), bits::unsigned-little-64, _::binary>> =
             unquote(payload_var)
 
-          value
+          unquote(__MODULE__).from_bits(bits)
         end
 
       :big ->
         quote do
-          <<_::binary-size(unquote(offset)), value::float-big-64, _::binary>> =
+          <<_::binary-size(unquote(offset)), bits::unsigned-big-64, _::binary>> =
             unquote(payload_var)
 
-          value
+          unquote(__MODULE__).from_bits(bits)
         end
     end
   end
 
   @doc """
-  Extracts an f64 value from a binary at the given offset.
+  Extracts an f64 value from a binary at the given offset, or `nil` for the
+  null sentinel and other non-finite values.
   """
   def get_value(binary, offset, endian) when is_binary(binary) do
     case endian do
       :little ->
-        <<_::binary-size(^offset), value::float-little-64, _::binary>> = binary
-        value
+        <<_::binary-size(^offset), bits::unsigned-little-64, _::binary>> = binary
+        from_bits(bits)
 
       :big ->
-        <<_::binary-size(^offset), value::float-big-64, _::binary>> = binary
-        value
+        <<_::binary-size(^offset), bits::unsigned-big-64, _::binary>> = binary
+        from_bits(bits)
     end
   end
 

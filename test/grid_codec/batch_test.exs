@@ -408,6 +408,44 @@ defmodule GridCodec.BatchTest do
         end
       end
     end
+
+    # The u16 count in the header must not wrap: 65_536 entries used to encode
+    # as a batch that decoded with a count of 0.
+    for {arch_name, arch_mod} <- [
+          {"PaddedUnion", PaddedUnion},
+          {"PerTypeGroups", PerTypeGroups}
+        ] do
+      @arch_mod arch_mod
+
+      test "#{arch_name}: encodes 65_535 entries of one type and rejects one more" do
+        entries = Enum.map(1..65_535, &make_small/1)
+
+        assert {:ok, binary} = @arch_mod.encode(entries, @type_specs)
+        assert {:ok, batch} = @arch_mod.decode(binary, @type_specs)
+        assert @arch_mod.count(batch) == 65_535
+
+        assert_raise ArgumentError, ~r/entry count 65536 exceeds u16 max/, fn ->
+          @arch_mod.encode([make_small(0) | entries], @type_specs)
+        end
+      end
+    end
+
+    test "PerTypeGroups: rejects more than 255 types" do
+      specs = for tag <- 0..255, do: {tag, SmallCommand, @small_bl}
+
+      assert_raise ArgumentError, ~r/type count 256 exceeds u8 max/, fn ->
+        PerTypeGroups.encode([], specs)
+      end
+    end
+
+    test "PaddedUnion: rejects an envelope smaller than its sequence and tag" do
+      for envelope_size <- 0..4 do
+        binary = <<envelope_size::little-16, 1::little-16, 0::size(envelope_size)-unit(8)>>
+
+        assert PaddedUnion.decode(binary, @type_specs) ==
+                 {:error, {:invalid_envelope_size, envelope_size, 5}}
+      end
+    end
   end
 
   # ----------------------------------------------------------------

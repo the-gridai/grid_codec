@@ -33,6 +33,7 @@ defmodule GridCodec.Batch.PaddedUnion do
   @seq_size 4
   @tag_size 1
   @envelope_overhead @seq_size + @tag_size
+  @max_u16 65_535
 
   defstruct [
     :binary,
@@ -61,6 +62,10 @@ defmodule GridCodec.Batch.PaddedUnion do
     max_bl = type_specs |> Enum.map(fn {_, _, bl} -> bl end) |> Enum.max(fn -> 0 end)
     envelope_size = @envelope_overhead + max_bl
 
+    if envelope_size > @max_u16 do
+      raise ArgumentError, "Envelope size #{envelope_size} exceeds u16 max (#{@max_u16})"
+    end
+
     {iodata, _seq} =
       Enum.map_reduce(entries, 0, fn entry, seq ->
         mod = entry.__struct__
@@ -78,6 +83,11 @@ defmodule GridCodec.Batch.PaddedUnion do
       end)
 
     num_entries = length(entries)
+
+    if num_entries > @max_u16 do
+      GridCodec.Group.raise_entry_count!(num_entries)
+    end
+
     header = <<envelope_size::little-16, num_entries::little-16>>
     {:ok, IO.iodata_to_binary([header | iodata])}
   end
@@ -94,20 +104,25 @@ defmodule GridCodec.Batch.PaddedUnion do
     max_bl = envelope_size - @envelope_overhead
     expected_size = @header_size + num_entries * envelope_size
 
-    if byte_size(binary) < expected_size do
-      {:error, {:insufficient_data, byte_size(binary), expected_size}}
-    else
-      tag_to_spec = Map.new(type_specs, fn {tag, _mod, _bl} = spec -> {tag, spec} end)
+    cond do
+      envelope_size < @envelope_overhead ->
+        {:error, {:invalid_envelope_size, envelope_size, @envelope_overhead}}
 
-      {:ok,
-       %__MODULE__{
-         binary: binary,
-         num_entries: num_entries,
-         envelope_size: envelope_size,
-         max_block_length: max_bl,
-         type_specs: type_specs,
-         tag_to_spec: tag_to_spec
-       }}
+      byte_size(binary) < expected_size ->
+        {:error, {:insufficient_data, byte_size(binary), expected_size}}
+
+      true ->
+        tag_to_spec = Map.new(type_specs, fn {tag, _mod, _bl} = spec -> {tag, spec} end)
+
+        {:ok,
+         %__MODULE__{
+           binary: binary,
+           num_entries: num_entries,
+           envelope_size: envelope_size,
+           max_block_length: max_bl,
+           type_specs: type_specs,
+           tag_to_spec: tag_to_spec
+         }}
     end
   end
 
