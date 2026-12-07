@@ -98,7 +98,10 @@ defmodule GridCodec.MixProject do
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:credo, "~> 1.7.18", only: [:dev, :test], runtime: false},
       {:mix_test_watch, "~> 1.0", only: :test, runtime: false},
-      {:stream_data, "~> 1.1", only: [:dev, :test]}
+
+      # Optional - GridCodec.Generators. Declared optional (not only: [:dev, :test])
+      # so that apps which add StreamData always compile it before GridCodec.
+      {:stream_data, "~> 1.1", optional: true}
     ]
   end
 
