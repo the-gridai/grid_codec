@@ -20,6 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`GridCodec.Generators` in apps that use StreamData** — StreamData is now
+  an optional dependency instead of a dev/test-only one, so Mix always
+  compiles it before GridCodec in an app that also depends on it. Before,
+  whether `GridCodec.Generators` (and each type's `generator/0`) existed
+  depended on build order: a clean build had them, but recompiling GridCodec
+  alone (`mix deps.compile grid_codec --force`) dropped them. Apps without
+  StreamData are unaffected and do not fetch it. Migration: none.
+
 - **Truncated variable-length data** — the new codec option
   `absent_var_fields: :by_version` (or
   `config :grid_codec, absent_var_fields: :by_version`) makes `decode` return
