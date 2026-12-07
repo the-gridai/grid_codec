@@ -44,7 +44,7 @@ defmodule GridCodec.Lynx.RecordTest do
     cutoff &GridCodec.ValidationError.field_from_argument_error/1
 
     law encode_emits_expected_wire_values,
-      expects: Record.encode(@record) === {:ok, @wire},
+      ensures: Record.encode(@record) === {:ok, @wire},
       proof: SchemaWireProof.proof(@schema_wire, ~LEAN"rfl")
   end
 
@@ -57,22 +57,22 @@ defmodule GridCodec.Lynx.RecordTest do
     cutoff &Exception.normalize/3
 
     law decode_recovers_fields,
-      expects: Record.decode(@wire) === {:ok, @record},
+      ensures: Record.decode(@wire) === {:ok, @record},
       proof: SchemaWireProof.proof(@schema_wire, ~LEAN"rfl")
 
     law legacy_payload_pads_absent_boolean,
-      expects:
+      ensures:
         Record.decode(<<4, 0, 0x34, 0x12, 0, 0, 1, 0, 0xDC, 0xFE, 0xFF, 0xFE>>) ===
           {:ok, %Record{count: 0xFEDC, balance: -257, enabled: nil}}
 
     law rejects_wrong_template,
-      expects:
+      ensures:
         Record.decode(<<5, 0, 0x35, 0x12, 0, 0, 2, 0, 0, 0, 0, 0, 0>>) ===
           {:error, {:template_id_mismatch, 0x1235, 0x1234}}
 
     law framed_codec_preserves_every_header_rejection(input),
       requires: is_binary(input) and rejected?(record_header(input)),
-      expects: Record.decode(input) === record_header(input),
+      ensures: Record.decode(input) === record_header(input),
       proof: ~LEAN"""
       simp only [«framed_codec_preserves_every_header_rejection:requires/1», Lynx.Term.true,
         Lynx.Except.andAlso_eq_true] at requires
@@ -99,7 +99,7 @@ defmodule GridCodec.Lynx.RecordTest do
     for dir <- SchemaWireProof.directories(@schema_wire), do: prelude(dir)
 
     law getters_read_the_same_fields,
-      expects:
+      ensures:
         Record.get(@wire, :count) === 0xFEDC and
           Record.get(@wire, :balance) === -257 and
           Record.get(@wire, :enabled) === true,
@@ -115,7 +115,7 @@ defmodule GridCodec.Lynx.RecordTest do
     cutoff &Exception.normalize/3
 
     law mixed_payload_decodes_fixed_and_variable_fields,
-      expects:
+      ensures:
         MixedRecord.decode(<<42, 2, ?x, ?y>>, header: false) ===
           {:ok, %MixedRecord{count: 42, label: "xy"}},
       proof: SchemaWireProof.proof(@mixed_wire, ~LEAN"rfl")

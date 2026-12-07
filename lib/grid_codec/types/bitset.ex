@@ -61,6 +61,13 @@ defmodule GridCodec.Types.Bitset do
   - `:u32` - 32 values (4 bytes)
   - `:u64` - 64 values (8 bytes)
 
+  ## Null and Absent Values
+
+  Bitsets have no null sentinel. `nil` encodes as `0`, the empty set, and
+  decodes back as `MapSet.new()`. A field appended in a later version reads
+  as the empty set from an older writer's message. Bits with no declared
+  flag are ignored on decode.
+
   ## Raw Access
 
   You can also work with raw integer values:
@@ -145,15 +152,11 @@ defmodule GridCodec.Types.Bitset do
       @impl GridCodec.Type
       def alignment, do: @bitset_byte_size
 
+      # Bitsets have no null sentinel: every wire value is a valid flag set.
+      # `nil` encodes as the empty set, and padding for an absent field must
+      # use the same value so it never reads back as granted flags.
       @impl GridCodec.Type
-      def null_value do
-        case @bitset_size do
-          :u8 -> 255
-          :u16 -> 65535
-          :u32 -> 4_294_967_295
-          :u64 -> 18_446_744_073_709_551_615
-        end
-      end
+      def null_value, do: 0
     end
   end
 

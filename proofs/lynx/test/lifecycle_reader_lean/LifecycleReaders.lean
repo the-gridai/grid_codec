@@ -48,19 +48,23 @@ private theorem dataSuffix (value origin suffix : Term)
     exact ⟨data.data.toList, by cases data; simp [wireBytes]⟩
   · simp [aligned] at checked
 
-private def headerFields : Term :=
-  .map [(.atom "version", .integer 7), (.atom "schema_id", .integer 803),
-    (.atom "template_id", .integer 413), (.atom "block_length", .integer 1)]
-
 private theorem framedHeader (bytes : List UInt8) :
-    Elixir.GridCodec.Header.«decode_for/4» (wireBytes (header ++ bytes))
+    ∃ entries, Elixir.GridCodec.Header.«decode_for/4» (wireBytes (header ++ bytes))
       (.integer 413) (.integer 803) (.integer 7) =
-      .ok (.tuple #[.atom "ok", headerFields, wireBytes bytes]) := by
-  have parsed : Elixir.GridCodec.Header.«decode/1» (wireBytes (header ++ bytes)) =
-      .ok (.tuple #[.atom "ok", headerFields, wireBytes bytes]) := by
-    simp [Elixir.GridCodec.Header.«decode/1», header, headerFields, matchInteger_wireLE16,
-      matchTail_wireBytes, extract_some]
-  simp [Elixir.GridCodec.Header.«decode_for/4», parsed, headerFields, Term.getMapKeys]
+      .ok (.tuple #[.atom "ok", .map entries, wireBytes bytes]) ∧
+      ∀ q, Term.mapLookup entries q = Term.mapLookup (headerBindings 1 413 803 7) q := by
+  obtain ⟨entries, parsed, fields⟩ : ∃ entries,
+      Elixir.GridCodec.Header.«decode/1» (wireBytes (header ++ bytes)) =
+        .ok (.tuple #[.atom "ok", .map entries, wireBytes bytes]) ∧
+      ∀ q, Term.mapLookup entries q = Term.mapLookup (headerBindings 1 413 803 7) q :=
+    ⟨_, by
+      simp [Elixir.GridCodec.Header.«decode/1», header, matchInteger_wireLE16,
+        matchTail_wireBytes, extract_some]
+      rfl, by simp only [headerBindings]; map_lookups⟩
+  have keys := keysOf _ _ fields
+  exact ⟨entries, by
+    simp [Elixir.GridCodec.Header.«decode_for/4», parsed, ↓keys, headerBindings, Term.getMapKeys],
+    fields⟩
 
 theorem checkAll (value origin suffix : Term)
     (valid : «after_decode_receives_headers_and_preserves_outcomes_for_every_octet:requires/3»
@@ -79,7 +83,8 @@ theorem checkAll (value origin suffix : Term)
       .ok (wireBytes (header ++ (byte :: bytes))) := append_bytes _ _
   simp [«after_decode_receives_headers_and_preserves_outcomes_for_every_octet:ensures/3», «decodings/3»,
     headerSegment, byteSegment, whole, payload, joined, Except.bind]
-  have parsed := framedHeader (byte :: bytes)
+  obtain ⟨entries, parsed, fields⟩ := framedHeader (byte :: bytes)
+  have keys := keysOf _ _ fields
   have tailOK := matchTail_wireBytes bytes
   have validByte : (byte.toNat : Int) ≤ 255 := by have := UInt8.toNat_lt byte; omega
   simp only [wireBytes] at parsed readByte tailOK
@@ -95,9 +100,9 @@ theorem checkAll (value origin suffix : Term)
       «__validation_error_result__/1», «reader_reference/2», «decoded_reference/2»,
       «observed/1», «observed_header/1», Elixir.GridCodec.Struct.Lifecycle.«normalize_after_decode/2»,
       Elixir.GridCodec.Struct.Lifecycle.«normalize_hook_result/3»,
-      wireBytes, headerFields, parsed, readByte, tailOK, extract_some,
+      wireBytes, parsed, ↓keys, headerBindings, readByte, tailOK, extract_some,
       Term.getMapKeys, Term.list, Elixir.Keyword.«get/2», Elixir.Keyword.«get/3», Erlang.lists.«keyfind/3»,
-      Erlang.maps.«update/3», Erlang.erlang.«is_integer/1», Erlang.erlang.«is_atom/1»,
+      Erlang.maps.«update/3», Term.mapPut, Erlang.erlang.«is_integer/1», Erlang.erlang.«is_atom/1»,
       Erlang.erlang.«is_list/1», Erlang.erlang.«is_map/1», Lynx.Except.andAlso, Lynx.Except.tryWith,
       Lynx.Exception.classTerm, Lynx.Exception.reason,
       Erlang.erlang.«==/2», Erlang.erlang.«>=/2», Int.isGE_compare,

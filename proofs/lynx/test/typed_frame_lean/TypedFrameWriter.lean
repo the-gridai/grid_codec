@@ -147,7 +147,7 @@ theorem emits (sequence tag payload : Term)
     Lynx.Except.ok_bind, reference_bytes, Lynx.Except.ok_bind]
   exact Erlang.erlang.«=:=/2_self» _
 
-def decimalBytes (n : Int) : List UInt8 := n.repr.toByteArray.data.toList
+def decimalBytes (n : Int) : List UInt8 := Lynx.Conversions.signedRadix 10 n
 
 private theorem decimalSegment (n : Int) :
     Erlang.erlang.«integer_to_binary/1» (.integer n) = .ok (wireBytes (decimalBytes n)) := rfl
@@ -164,20 +164,19 @@ def overflowMessage (length : Nat) : Term :=
   wireBytes ("TypedFrames payload length ".toUTF8.data.toList ++ decimalBytes length ++
     " exceeds u16 max (65535)".toUTF8.data.toList)
 
-def argumentError (message : Term) : Term :=
-  .map [(.atom "message", message), (.atom "__exception__", .atom "true"),
-    (.atom "__struct__", .atom "Elixir.ArgumentError")]
-
-private theorem argumentErrorFields (message : Term) :
-    Term.getMapKeys [.atom "__struct__", .atom "message"] (argumentError message) =
-      [.atom "Elixir.ArgumentError", message] := rfl
-
+/-- An oversized payload raises an `ArgumentError` that binds its message. The
+statement names the bindings, not the order the generated map lists them in. -/
 theorem frame_rejects (sequence tag : Term) (payload : List UInt8) (oversized : 65535 < payload.length) :
-    «frame/3» sequence tag (wireBytes payload) =
-      .error (.error (argumentError (overflowMessage payload.length))) := by
+    ∃ entries, «frame/3» sequence tag (wireBytes payload) = .error (.error (.map entries)) ∧
+      ∀ q, Term.mapLookup entries q =
+        Term.mapLookup (GridCodecProofs.argumentErrorBindings (overflowMessage payload.length)) q := by
   have tooLong : (65535 : Int) < (payload.length : Int) := by omega
-  simp [«frame/3», byteSize_wireBytes, tooLong, decimalSegment, messagePrefix, messageSuffix,
-    segmentBytes, appendBytes, Except.bind, argumentError, overflowMessage, List.append_assoc]
+  simp only [«frame/3», byteSize_wireBytes, tooLong, decimalSegment, messagePrefix, messageSuffix,
+    segmentBytes, appendBytes, Except.bind, Erlang.erlang.«>/2_integers», ite_true, Term.true,
+    Lynx.Except.ok_bind, Lynx.Except.pure_eq_ok]
+  refine ⟨_, rfl, ?_⟩
+  simp only [GridCodecProofs.argumentErrorBindings, overflowMessage]
+  map_lookups
 
 theorem overflow (payload : Term)
     (input : «typed_frame_writer_rejects_every_oversized_payload:requires/1» payload = .ok Term.true) :
@@ -189,9 +188,12 @@ theorem overflow (payload : Term)
   have oversized : 65535 < bytes.length := by
     simp [byteSize_wireBytes, Term.false] at limit
     omega
+  obtain ⟨entries, rejects, fields⟩ := frame_rejects (.integer 0) (.integer 0) _ oversized
+  have keys := GridCodecProofs.keysOf _ _ fields
   simp [«typed_frame_writer_rejects_every_oversized_payload:ensures/1», «outcome/1»,
-    «overflow_reason/1», frame_rejects _ _ _ oversized, Lynx.Except.tryWith,
-    Lynx.Exception.classTerm, Lynx.Exception.reason, argumentErrorFields, byteSize_wireBytes,
+    «overflow_reason/1», rejects, Lynx.Except.tryWith,
+    Lynx.Exception.classTerm, Lynx.Exception.reason, ↓keys, GridCodecProofs.argumentErrorBindings,
+    Term.getMapKeys, byteSize_wireBytes,
     decimalSegment, messagePrefix, messageSuffix, segmentBytes, appendBytes, Except.bind,
     overflowMessage, List.append_assoc]
 

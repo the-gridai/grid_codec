@@ -305,6 +305,40 @@ defmodule GridCodec.BatchTest do
     end
   end
 
+  describe "reads against a different spec list" do
+    test "PaddedUnion: an unknown tag is an error, not a KeyError" do
+      {:ok, binary} = PaddedUnion.encode([make_small(1)], @type_specs)
+      {:ok, batch} = PaddedUnion.decode(binary, [{1, MediumCommand, @medium_bl}])
+      assert PaddedUnion.get(batch, 0) == {:error, {:unknown_tag, 0}}
+    end
+
+    test "PaddedUnion: a block larger than the envelope is an error" do
+      {:ok, binary} = PaddedUnion.encode([make_small(1)], [{0, SmallCommand, @small_bl}])
+      {:ok, batch} = PaddedUnion.decode(binary, [{0, LargeCommand, @large_bl}])
+
+      assert PaddedUnion.get(batch, 0) ==
+               {:error, {:truncated_entry, 0, @large_bl, @small_bl}}
+    end
+
+    test "PaddedUnion: adding a larger type keeps older batches readable" do
+      older = [{0, SmallCommand, @small_bl}, {1, MediumCommand, @medium_bl}]
+      entries = [make_small(1), make_medium(2)]
+      {:ok, binary} = PaddedUnion.encode(entries, older)
+      {:ok, batch} = PaddedUnion.decode(binary, @type_specs)
+
+      assert {:ok, {0, 0, small}} = PaddedUnion.get(batch, 0)
+      assert entries_equal?(Enum.at(entries, 0), small)
+      assert {:ok, {1, 1, medium}} = PaddedUnion.get(batch, 1)
+      assert entries_equal?(Enum.at(entries, 1), medium)
+    end
+
+    test "TypedFrames: an unknown tag is an error, not a KeyError" do
+      {:ok, binary} = TypedFrames.encode([make_small(1)], @type_specs)
+      {:ok, batch} = TypedFrames.decode(binary, [{1, MediumCommand, @medium_bl}])
+      assert TypedFrames.get(batch, 0) == {:error, {:unknown_tag, 0}}
+    end
+  end
+
   # ----------------------------------------------------------------
   # by_type filtering
   # ----------------------------------------------------------------
@@ -406,6 +440,44 @@ defmodule GridCodec.BatchTest do
         assert_raise ArgumentError, ~r/not in any_of/, fn ->
           @arch_mod.encode([bogus], @type_specs)
         end
+      end
+    end
+
+    # The u16 count in the header must not wrap: 65_536 entries used to encode
+    # as a batch that decoded with a count of 0.
+    for {arch_name, arch_mod} <- [
+          {"PaddedUnion", PaddedUnion},
+          {"PerTypeGroups", PerTypeGroups}
+        ] do
+      @arch_mod arch_mod
+
+      test "#{arch_name}: encodes 65_535 entries of one type and rejects one more" do
+        entries = Enum.map(1..65_535, &make_small/1)
+
+        assert {:ok, binary} = @arch_mod.encode(entries, @type_specs)
+        assert {:ok, batch} = @arch_mod.decode(binary, @type_specs)
+        assert @arch_mod.count(batch) == 65_535
+
+        assert_raise ArgumentError, ~r/entry count 65536 exceeds u16 max/, fn ->
+          @arch_mod.encode([make_small(0) | entries], @type_specs)
+        end
+      end
+    end
+
+    test "PerTypeGroups: rejects more than 255 types" do
+      specs = for tag <- 0..255, do: {tag, SmallCommand, @small_bl}
+
+      assert_raise ArgumentError, ~r/type count 256 exceeds u8 max/, fn ->
+        PerTypeGroups.encode([], specs)
+      end
+    end
+
+    test "PaddedUnion: rejects an envelope smaller than its sequence and tag" do
+      for envelope_size <- 0..4 do
+        binary = <<envelope_size::little-16, 1::little-16, 0::size(envelope_size)-unit(8)>>
+
+        assert PaddedUnion.decode(binary, @type_specs) ==
+                 {:error, {:invalid_envelope_size, envelope_size, 5}}
       end
     end
   end

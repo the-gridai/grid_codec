@@ -835,29 +835,25 @@ defmodule GridCodec.SchemaEvolutionTest do
     end
   end
 
-  describe "appended :since group on historical payload raises catchable error" do
+  describe "appended :since group on historical payload returns an error" do
     # When v2 appends a typed group, a historical v1 payload has an empty tail
-    # where the group header is expected. Group.parse_with_rest!/3 previously
-    # lacked a short-binary guard and raised an uncatchable FunctionClauseError;
-    # it now raises a catchable ArgumentError so consumers can detect the missing
-    # group and synthesize/pad it (grid_codec does not yet version-gate groups).
-    test "Mod.decode/1 (header path) raises catchable ArgumentError" do
+    # where the group header is expected. Decoding returns the documented
+    # `{:error, :invalid_binary}` instead of raising, so consumers can detect the
+    # missing group and synthesize/pad it (grid_codec does not yet version-gate groups).
+    test "Mod.decode/1 (header path) returns invalid_binary" do
       v1 = %SE.AppendedGroupV1{id: 999}
       {:ok, binary} = SE.AppendedGroupV1.encode(v1)
 
-      assert_raise ArgumentError, ~r/Group binary too short/, fn ->
-        SE.AppendedGroupV2.decode(binary)
-      end
+      assert SE.AppendedGroupV2.decode(binary) == {:error, :invalid_binary}
     end
 
-    test "registry-style header-stripped decode raises catchable ArgumentError" do
+    test "registry-style header-stripped decode returns invalid_binary" do
       v1 = %SE.AppendedGroupV1{id: 999}
       {:ok, binary} = SE.AppendedGroupV1.encode(v1)
       {:ok, header, payload} = GridCodec.Header.decode(binary)
 
-      assert_raise ArgumentError, ~r/Group binary too short/, fn ->
-        SE.AppendedGroupV2.decode(payload, header: false, __gridcodec_header__: header)
-      end
+      assert SE.AppendedGroupV2.decode(payload, header: false, __gridcodec_header__: header) ==
+               {:error, :invalid_binary}
     end
 
     test "same-version payload with present group still decodes" do
@@ -1103,6 +1099,47 @@ defmodule GridCodec.SchemaEvolutionTest do
   # ============================================================================
   # Tests: Block Length Introspection
   # ============================================================================
+
+  describe "direct field access assumes the reader's layout (issue #38)" do
+    # Only decode/1 honours the header's block_length. Direct access reads at
+    # the current codec's offsets, so a field added after an older writer's
+    # version reads the bytes that follow that writer's fixed block.
+    require SE.DirectV2
+
+    setup do
+      {:ok, binary} = SE.DirectV1.encode(%SE.DirectV1{id: 7, name: "hello world"})
+      # 8-byte header, then id (u64); V2 expects score at payload offset 8.
+      <<_header::binary-size(8), _id::little-64, trailing::little-32, _::binary>> = binary
+      %{binary: binary, trailing: trailing}
+    end
+
+    test "decode/1 fills the missing field with nil", %{binary: binary} do
+      assert {:ok, %{id: 7, score: nil, name: "hello world"}} = SE.DirectV2.decode(binary)
+    end
+
+    test "get, compare and match read past the writer's fixed block",
+         %{binary: binary, trailing: trailing} do
+      assert SE.DirectV2.get(binary, :id) == 7
+      assert SE.DirectV2.get(binary, :score) == trailing
+      refute SE.DirectV2.get(binary, :score) == nil
+      assert SE.DirectV2.compare(binary, :score, :==, trailing)
+      assert GridCodec.get(binary, SE.DirectV2.field(:score)) == trailing
+      assert GridCodec.compare(binary, SE.DirectV2.field(:score), :==, trailing)
+
+      assert (case binary do
+                SE.DirectV2.match(score: s) -> s
+                _ -> :no_match
+              end) == trailing
+    end
+
+    test "the inspector reports the trailing bytes for the missing field",
+         %{binary: binary, trailing: trailing} do
+      assert {:ok, %{header: %{block_length: 8}, fixed_fields: fields}} =
+               GridCodec.BinaryInspector.inspect(binary, schema: SE.DirectV2)
+
+      assert Enum.find(fields, &(&1.name == :score)).value == trailing
+    end
+  end
 
   describe "block_length reflects all fields" do
     test "v1 block_length is sum of v1 fixed fields" do

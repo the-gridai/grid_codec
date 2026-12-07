@@ -162,7 +162,12 @@ defmodule GridCodec.Json do
 
     struct_map =
       Enum.reduce(field_names, %{}, fn field_name, acc ->
-        value = Map.get(map, field_name) || Map.get(map, Atom.to_string(field_name))
+        value =
+          case Map.fetch(map, field_name) do
+            {:ok, value} -> value
+            :error -> Map.get(map, Atom.to_string(field_name))
+          end
+
         Map.put(acc, field_name, value)
       end)
 

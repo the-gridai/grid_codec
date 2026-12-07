@@ -91,7 +91,7 @@ defmodule GridCodec.Lynx.FixedGroupTest do
         is_binary(bytes) and is_integer(width) and is_integer(count) and is_integer(offset) and
           is_integer(index) and width >= 0 and count >= 0 and offset >= 0 and
           (width > 0 or count == 0) and offset + width * count <= byte_size(bytes),
-      expects:
+      ensures:
         Group.get_entry(group(bytes, width, count, offset), index) ===
           reference_entry(bytes, width, count, offset, index),
       proof: ~LEAN"""
@@ -158,7 +158,7 @@ defmodule GridCodec.Lynx.FixedGroupTest do
           is_binary(bytes) and is_binary(null_block) and is_integer(width) and is_integer(count) and
             is_integer(offset) and is_integer(index) and width >= 0 and count >= 0 and offset >= 0 and
             (width > 0 or count == 0) and offset + width * count <= byte_size(bytes),
-        expects:
+        ensures:
           Group.get_entry(versioned_group(bytes, width, count, offset, null_block), index) ===
             reference_versioned_entry(bytes, width, count, offset, null_block, index),
         proof: ~LEAN"""
@@ -277,7 +277,7 @@ defmodule GridCodec.Lynx.FixedGroupTest do
             is_integer(index) and width >= 0 and count >= 0 and offset >= 0 and
             (index < 0 or index >= count or width == 0 or
                byte_size(bytes) < offset + width * index + width),
-        expects:
+        ensures:
           entry_in_malformed_group(bytes, width, count, offset, reader_width, null_block, index) ===
             malformed_entry_reference(bytes, width, count, offset, index),
         proof: ~LEAN"""
@@ -362,7 +362,7 @@ defmodule GridCodec.Lynx.FixedGroupTest do
 
     law fixed_group_parser_checks_width_count_limits_and_payload(input, opts),
       requires: is_binary(input) and byte_size(input) >= 4 and valid_limits?(opts),
-      expects: parse_shape(input, opts) === parse_reference(input, opts),
+      ensures: parse_shape(input, opts) === parse_reference(input, opts),
       proof: ~LEAN"""
       cases input <;>
         simp [«fixed_group_parser_checks_width_count_limits_and_payload:requires/2», Erlang.erlang.«is_binary/1»] at requires
@@ -417,7 +417,7 @@ defmodule GridCodec.Lynx.FixedGroupTest do
 
     law fixed_group_parser_rejects_every_short_header(input, opts),
       requires: is_binary(input) and byte_size(input) < 4,
-      expects:
+      ensures:
         Group.parse(input, &observe_entry/1, opts) ===
           {:error, {:insufficient_header, byte_size(input), 4}},
       proof: ~LEAN"""

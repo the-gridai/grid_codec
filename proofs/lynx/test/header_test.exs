@@ -102,7 +102,7 @@ defmodule GridCodec.Lynx.HeaderTest do
 
     law encodes_every_valid_header_from_options(opts),
       requires: valid_header_options?(opts),
-      expects: Header.encode(opts) === reference_encode(opts),
+      ensures: Header.encode(opts) === reference_encode(opts),
       proof: ~LEAN"""
       simp only [«encodes_every_valid_header_from_options:requires/1», «valid_header_options?/1»,
         «encodes_every_valid_header_from_options:ensures/1», «reference_encode/1», Elixir.GridCodec.Header.«encode/1»] at requires ⊢
@@ -144,7 +144,7 @@ defmodule GridCodec.Lynx.HeaderTest do
 
     law decodes_every_header_and_leaves_the_exact_suffix(input),
       requires: is_binary(input) and byte_size(input) >= 8,
-      expects: observed_header(input) === reference_header(input),
+      ensures: observed_header(input) === reference_header(input),
       proof: ~LEAN"""
       cases input <;>
         simp [«decodes_every_header_and_leaves_the_exact_suffix:requires/1», Erlang.erlang.«is_binary/1»] at requires
@@ -177,7 +177,7 @@ defmodule GridCodec.Lynx.HeaderTest do
     law decoder_gate_agrees_with_wire_identity_and_version(input, template, schema, version),
       requires:
         is_binary(input) and is_integer(template) and is_integer(schema) and is_integer(version),
-      expects:
+      ensures:
         describe_header(Header.decode_for(input, template, schema, version)) ===
           expected_gate(input, template, schema, version),
       proof:
@@ -193,7 +193,7 @@ defmodule GridCodec.Lynx.HeaderTest do
         requires:
           is_binary(input) and is_integer(template) and is_integer(schema) and
             is_integer(version) and is_integer(reader_block),
-        expects:
+        ensures:
           describe_header(
             Header.decode_for_forward(input, template, schema, version, reader_block)
           ) === expected_forward_gate(input, template, schema, version, reader_block),
@@ -203,7 +203,7 @@ defmodule GridCodec.Lynx.HeaderTest do
 
     law template_id_agrees_with_octets_two_and_three(input),
       requires: is_binary(input) and byte_size(input) >= 4,
-      expects: Header.template_id(input) === reference_template(input),
+      ensures: Header.template_id(input) === reference_template(input),
       proof: ~LEAN"""
       cases input <;>
         simp [«template_id_agrees_with_octets_two_and_three:requires/1», Erlang.erlang.«is_binary/1»] at requires
@@ -243,7 +243,7 @@ defmodule GridCodec.Lynx.HeaderTest do
 
     law rejects_every_short_template_prefix(input),
       requires: is_binary(input) and byte_size(input) < 4,
-      expects: Header.template_id(input) === {:error, :insufficient_data},
+      ensures: Header.template_id(input) === {:error, :insufficient_data},
       proof: ~LEAN"""
       have readField (bits : List Bool) (little : Bool) :
           Lynx.Term.Bitstring.matchInteger (Lynx.Term.Bitstring.ofBits bits) (.integer 16) 1 false little =
@@ -281,7 +281,7 @@ defmodule GridCodec.Lynx.HeaderTest do
 
     law rejects_short_header(input),
       requires: is_binary(input) and byte_size(input) < 8,
-      expects: Header.decode(input) === {:error, {:insufficient_data, byte_size(input), 8}},
+      ensures: Header.decode(input) === {:error, {:insufficient_data, byte_size(input), 8}},
       proof: ~LEAN"exact GridCodecProofs.HeaderGate.rejectsShort input requires"
   end
 
@@ -290,7 +290,7 @@ defmodule GridCodec.Lynx.HeaderTest do
     cutoff &KeyError.exception/1
 
     law encodes_little_endian,
-      expects:
+      ensures:
         Header.encode(
           block_length: 0x1234,
           template_id: 0x5678,
@@ -300,10 +300,10 @@ defmodule GridCodec.Lynx.HeaderTest do
           @header
 
     law encodes_default_schema_and_version,
-      expects:
+      ensures:
         Header.encode(block_length: 0, template_id: 65_535) === <<0, 0, 255, 255, 0, 0, 1, 0>>
 
     law reads_template_id_from_prefix,
-      expects: Header.template_id(<<0x34, 0x12, 0x78, 0x56>>) === {:ok, 0x5678}
+      ensures: Header.template_id(<<0x34, 0x12, 0x78, 0x56>>) === {:ok, 0x5678}
   end
 end

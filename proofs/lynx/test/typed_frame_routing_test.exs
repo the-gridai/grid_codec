@@ -41,7 +41,7 @@ defmodule GridCodec.Lynx.TypedFrameRoutingTest do
 
     law typed_frames_select_the_indexed_tag_and_payload(suffix),
       requires: is_binary(suffix),
-      expects: selected_frame(suffix) === {:ok, {0x5432AB10, 17, %{second: <<198, 77>>}}},
+      ensures: selected_frame(suffix) === {:ok, {0x5432AB10, 17, %{second: <<198, 77>>}}},
       proof: ~LEAN"""
       open _root_.Lynx _root_.Lynx.Term.Bitstring GridCodecProofs in
       exact (by
@@ -60,11 +60,6 @@ defmodule GridCodec.Lynx.TypedFrameRoutingTest do
           let payload : List UInt8 := [198, 77]
           let packet := wireBytes (leading ++ (16 :: 171 :: 50 :: 84 :: 17 :: 2 :: 0 :: (payload ++ tail)))
           let positions : Array Term := #[.integer 8, .integer 16]
-          let tags : Term := .map [(.integer 17, .tuple #[.integer 17, .atom second, .integer 2]),
-            (.integer 3, .tuple #[.integer 3, .atom first, .integer 1])]
-          let batch : Term := .map [(.atom "tag_to_spec", tags), (.atom "frame_offsets", .tuple positions),
-            (.atom "binary", packet), (.atom "num_entries", .integer 2), (.atom "type_specs", .atom "nil"),
-            (.atom "__struct__", .atom "Elixir.GridCodec.Batch.TypedFrames")]
           let result : Term := .map [(.atom "second", wireBytes payload)]
           let options : Term := Term.list [.tuple #[.atom "header", .atom "false"]]
           have resolve : dispatch.resolve (.atom second) (.atom "decode") 2 =
@@ -82,30 +77,31 @@ defmodule GridCodec.Lynx.TypedFrameRoutingTest do
               #[wireBytes payload, options] = _
             rw [Erlang.program.«Elixir.GridCodec.Lynx.TypedFrameRoutingTest.Second:decode/2».pure]
             rfl
-          have read : Elixir.GridCodec.Batch.TypedFrames.«get/2» dispatch batch (.integer 1) =
-              .ok (.tuple #[.atom "ok", .tuple #[.integer 0x5432AB10, .integer 17, result]]) := by
-            have route :=
-              TypedFrameAccess.get_calls_frame_decoder dispatch batch tags (.integer 2) second
-                2 1 positions leading payload tail 16 171 50 84 17 2 0 (by decide)
-                rfl rfl rfl rfl rfl rfl rfl rfl
-            change Elixir.GridCodec.Batch.TypedFrames.«get/2» dispatch batch (.integer 1) = _ at route
-            rw [route, called, Lynx.Except.ok_bind]
-            rfl
           have frameHeader :
               integerSegment (.integer 0x1500000002000000000000000301000910AB3254110200C64D)
                 (.integer 200) 1 false =
               .ok (wireBytes (leading ++ [16, 171, 50, 84, 17, 2, 0] ++ payload)) := rfl
           have tailSegment : binarySegment (wireBytes tail) (.atom "all") 8 =
               .ok (wireBytes tail) := binarySegment_aligned _
-          have prepare : «selected_frame/1» dispatch (wireBytes tail) =
-              Elixir.GridCodec.Batch.TypedFrames.«get/2» dispatch batch (.integer 1) := by
-            unfold «selected_frame/1»
-            rw [frameHeader, tailSegment]
-            simp only [_root_.Except.bind, Lynx.Except.ok_bind, Lynx.Except.pure_eq_ok]
-            rfl
+          -- The batch and its tag table are whatever maps the translation builds;
+          -- the decoder lemma only reads their fields.
           change «typed_frames_select_the_indexed_tag_and_payload:ensures/1» dispatch (wireBytes tail) = _
-          rw [«typed_frames_select_the_indexed_tag_and_payload:ensures/1», prepare, read, Lynx.Except.ok_bind]
-          exact Erlang.erlang.«=:=/2_self» _
+          rw [«typed_frames_select_the_indexed_tag_and_payload:ensures/1»]
+          unfold «selected_frame/1»
+          rw [frameHeader, tailSegment]
+          simp only [_root_.Except.bind, Lynx.Except.ok_bind, Lynx.Except.pure_eq_ok]
+          have joined : append (wireBytes (leading ++ [16, 171, 50, 84, 17, 2, 0] ++ payload)) (wireBytes tail) =
+              .ok (wireBytes (leading ++ [16, 171, 50, 84, 17, 2, 0] ++ payload ++ tail)) :=
+            append_bytes _ _
+          rw [joined, Lynx.Except.ok_bind,
+            show (Term.integer 1 : Term) = .integer ((1 : Nat) : Int) from rfl]
+          rw [TypedFrameAccess.get_calls_frame_decoder dispatch _ _ (.integer 2) second 2 1 positions leading
+            payload tail 16 171 50 84 17 2 0 (by decide) rfl rfl]
+          all_goals first
+            | rfl
+            | (dsimp only [options, result] at called
+               simp only [called, Lynx.Except.ok_bind]
+               exact Erlang.erlang.«=:=/2_self» _)
         · simp [aligned] at requires)
       """
   end

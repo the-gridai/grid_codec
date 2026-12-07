@@ -2,6 +2,7 @@ module
 
 public import Lynx
 public import Lynx.Modules.Erlang.erlang
+public import Lynx.Modules.Erlang.binary
 
 @[expose] public section
 
@@ -225,7 +226,7 @@ theorem matchBinary_byte_prefix (head tail : List UInt8) :
   have width : headBits.length = head.length * 8 := by
     simpa [headBits, ByteArray.size] using aligned_bit_length ⟨head.toArray⟩
   rw [whole]
-  simp only [matchBinary, ofBits, pack_toBits]
+  simp only [matchBinary_eq_bitwise, ofBits, pack_toBits]
   simp [← width]
   exact ⟨ofBits_wireBytes head, ofBits_wireBytes tail⟩
 
@@ -234,6 +235,29 @@ theorem matchBinary_wireBytes (bytes : List UInt8) (length : Nat) (fits : length
       some (wireBytes (bytes.take length), wireBytes (bytes.drop length)) := by
   have result := matchBinary_byte_prefix (bytes.take length) (bytes.drop length)
   rwa [List.take_append_drop, List.length_take, Nat.min_eq_left fits] at result
+
+open Lynx.Term.Bitstring in
+/-- An unsigned `width`-byte integer read from a binary depends only on its first
+`width` bytes and leaves the rest. -/
+theorem matchInteger_wireBytes (bytes : List UInt8) (width : Nat) (little : Bool)
+    (fits : width ≤ bytes.length) :
+    matchInteger (wireBytes bytes) (.integer ((width * 8 : Nat) : Int)) 1 false little =
+      some (.integer (decodeInteger (toBits ⟨(bytes.take width).toArray⟩ 0) little : Nat),
+        wireBytes (bytes.drop width)) := by
+  have whole : wireBytes bytes =
+      ofBits (toBits ⟨(bytes.take width).toArray⟩ 0 ++ toBits ⟨(bytes.drop width).toArray⟩ 0) := by
+    have joined := (ofBits_append_wireBytes (bytes.take width) (bytes.drop width)).symm
+    rwa [List.take_append_drop] at joined
+  have size : (toBits ⟨(bytes.take width).toArray⟩ 0).length = width * 8 := by
+    simpa [ByteArray.size, Nat.min_eq_left fits] using
+      aligned_bit_length ⟨(bytes.take width).toArray⟩
+  have word : ∀ head tail : List Bool,
+      matchInteger (ofBits (head ++ tail)) (.integer head.length) 1 false little =
+        some (.integer (decodeInteger head little : Nat), ofBits tail) := by
+    intro head tail
+    simp only [matchInteger, ofBits, pack_toBits]
+    simp
+  rw [whole, ← size, word, ofBits_wireBytes]
 
 theorem byteSize_wireBytes (bytes : List UInt8) :
     Erlang.erlang.«byte_size/1» (wireBytes bytes) = .ok (.integer bytes.length) := by
@@ -301,5 +325,164 @@ theorem at_depth (minimum : Nat) {result : Nat → Prop}
   refine ⟨minimum, fun depth enough => ?_⟩
   obtain ⟨extra, rfl⟩ : ∃ extra, depth = extra + minimum := ⟨depth - minimum, by omega⟩
   exact checked extra
+
+/-- The bytes a fixed character array keeps: everything before the first NUL. -/
+def beforeNul (bytes : List UInt8) : List UInt8 :=
+  bytes.takeWhile (· != 0)
+
+theorem beforeNul_length_le (bytes : List UInt8) : (beforeNul bytes).length ≤ bytes.length :=
+  (List.takeWhile_sublist _).length_le
+
+theorem beforeNul_cases (bytes : List UInt8) :
+    (beforeNul bytes = bytes ∧ 0 ∉ bytes) ∨
+    ∃ suffix, bytes = beforeNul bytes ++ 0 :: suffix ∧ 0 ∉ beforeNul bytes := by
+  induction bytes with
+  | nil => exact Or.inl ⟨rfl, List.not_mem_nil⟩
+  | cons byte bytes ih =>
+    by_cases zero : byte = 0
+    · subst byte
+      exact Or.inr ⟨bytes, by simp [beforeNul], by simp [beforeNul]⟩
+    · have consPrefix : beforeNul (byte :: bytes) = byte :: beforeNul bytes := by
+        simp [beforeNul, zero]
+      rw [consPrefix]
+      rcases ih with ⟨whole, nonzero⟩ | ⟨suffix, shape, nonzero⟩
+      · left
+        simp [whole, Ne.symm zero, nonzero]
+      · exact Or.inr ⟨suffix, congrArg (List.cons byte) shape, by simp [Ne.symm zero, nonzero]⟩
+
+theorem take_beforeNul (bytes : List UInt8) :
+    bytes.take (beforeNul bytes).length = beforeNul bytes :=
+  (List.prefix_iff_eq_take.mp (List.takeWhile_prefix _)).symm
+
+theorem binaryPart_beforeNul (bytes : List UInt8) :
+    Erlang.erlang.«binary_part/3» (wireBytes bytes) (.integer 0)
+      (.integer (beforeNul bytes).length) = .ok (wireBytes (beforeNul bytes)) := by
+  simpa only [Int.natCast_zero, List.drop_zero, take_beforeNul] using
+    binaryPart_wireBytes bytes 0 (beforeNul bytes).length (by simpa using beforeNul_length_le bytes)
+
+/-- The NUL trim GridCodec emits for fixed character arrays. -/
+def nulPrefix (field : Lynx.Term) : Except Lynx.Exception Lynx.Term := do
+  let found ← Erlang.binary.«match/2» field (wireBytes [0])
+  match found with
+  | .tuple ⟨[.integer 0, _]⟩ => pure (wireBytes [])
+  | .tuple ⟨[position, _]⟩ => Erlang.erlang.«binary_part/3» field (.integer 0) position
+  | .atom "nomatch" => pure field
+  | result => .error (.error (.tuple #[.atom "case_clause", result]))
+
+theorem nulPrefix_wire (bytes : List UInt8) :
+    nulPrefix (wireBytes bytes) = .ok (wireBytes (beforeNul bytes)) := by
+  rcases beforeNul_cases bytes with ⟨whole, absent⟩ | ⟨suffix, shape, absent⟩
+  · have noMatch : Erlang.binary.«match/2» (wireBytes bytes) (wireBytes [0]) =
+        .ok (.atom "nomatch") := Erlang.binary.match_absent 0 bytes absent
+    simp [nulPrefix, noMatch, whole]
+  · have first : Erlang.binary.«match/2» (wireBytes (beforeNul bytes ++ 0 :: suffix)) (wireBytes [0]) =
+        .ok (.tuple #[.integer (beforeNul bytes).length, .integer 1]) :=
+      Erlang.binary.match_first 0 (beforeNul bytes) suffix absent
+    rw [← shape] at first
+    unfold nulPrefix
+    rw [first, Lynx.Except.ok_bind]
+    cases length : (beforeNul bytes).length with
+    | zero =>
+      have empty : beforeNul bytes = [] := List.length_eq_zero_iff.mp length
+      simp [empty]
+    | succ n =>
+      change Erlang.erlang.«binary_part/3» (wireBytes bytes) (.integer 0) (.integer (Int.ofNat (n + 1))) = _
+      rw [Int.ofNat_eq_natCast]
+      simpa only [length] using binaryPart_beforeNul bytes
+
+/-- Copying a byte-aligned binary returns the same term. -/
+theorem copy_wireBytes (bytes : List UInt8) :
+    Erlang.binary.«copy/1» (wireBytes bytes) = .ok (wireBytes bytes) :=
+  Erlang.binary.copy_binary bytes
+
+/-! Maps, by their bindings. Erlang does not order a map's keys, so proofs
+state what a map binds, never the order of its entries. -/
+
+open Lynx in
+/-- A map lookup tries the first binding, then the rest. -/
+theorem lookup_cons (key value query : Term) (rest : List (Term × Term)) :
+    Term.mapLookup ((key, value) :: rest) query =
+      if Term.compareExact (Term.fuel query key) query key = .eq then some value
+      else Term.mapLookup rest query := by
+  unfold Term.mapLookup
+  by_cases hit : Term.compareExact (Term.fuel query key) query key = .eq <;> simp [hit]
+
+open Lynx in
+theorem lookup_nil (query : Term) : Term.mapLookup [] query = none := rfl
+
+open Lynx in
+/-- Maps that bind every key to the same value are exactly equal, whatever order
+their bindings are listed in. -/
+theorem mapsExact (a b : List (Term × Term)) (same : ∀ q, Term.mapLookup a q = Term.mapLookup b q) :
+    Term.compareExact (Term.fuel (.map a) (.map b)) (.map a) (.map b) = .eq := by
+  apply Term.map_compareExact_eq_of_lookup
+  intro q
+  rw [same q]
+  cases Term.mapLookup b q with
+  | none => exact .none
+  | some v => exact .some (Term.compareExact_self v)
+
+open Lynx in
+theorem exactMaps (a b : List (Term × Term)) (same : ∀ q, Term.mapLookup a q = Term.mapLookup b q) :
+    Erlang.erlang.«=:=/2» (.map a) (.map b) = .ok Term.true := by
+  simp [Erlang.erlang.«=:=/2», mapsExact a b same]
+
+open Lynx in
+/-- Matching keys of maps reads the same values from maps with the same bindings. -/
+theorem keysOf (a b : List (Term × Term)) (same : ∀ q, Term.mapLookup a q = Term.mapLookup b q)
+    (keys : List Term) : Term.getMapKeys keys (.map a) = Term.getMapKeys keys (.map b) := by
+  have lookups : (fun key => (a.find? fun entry =>
+        Term.equalExact (Term.fuel key entry.1) key entry.1).map Prod.snd) =
+      (fun key => (b.find? fun entry =>
+        Term.equalExact (Term.fuel key entry.1) key entry.1).map Prod.snd) := funext same
+  simp only [Term.getMapKeys]
+  rw [lookups]
+
+/-- The header fields a decoded header binds. -/
+def headerBindings (block template schema version : Int) : List (Lynx.Term × Lynx.Term) :=
+  [(.atom "block_length", .integer block), (.atom "template_id", .integer template),
+    (.atom "schema_id", .integer schema), (.atom "version", .integer version)]
+
+/-- What an `ArgumentError` with the given message binds. -/
+def argumentErrorBindings (message : Lynx.Term) : List (Lynx.Term × Lynx.Term) :=
+  [(.atom "__struct__", .atom "Elixir.ArgumentError"), (.atom "__exception__", .atom "true"),
+    (.atom "message", message)]
+
+/-- Lookups in map literals with constant keys, by cases on the queried key. -/
+macro "map_lookups" : tactic => `(tactic| (
+  intro q
+  simp only [GridCodecProofs.lookup_cons, GridCodecProofs.lookup_nil,
+    Lynx.Term.compareExact_eq_atom, Lynx.Term.compareExact_eq_integer]
+  repeat' split
+  all_goals first | (simp_all; done) | rfl | (simp_all; rfl)))
+
+open Lynx in
+/-- A decoded result whose map binds the same values. -/
+theorem exactOk (a b : List (Term × Term)) (rest : Term)
+    (same : ∀ q, Term.mapLookup a q = Term.mapLookup b q) :
+    Erlang.erlang.«=:=/2» (.tuple #[.atom "ok", .map a, rest]) (.tuple #[.atom "ok", .map b, rest]) =
+      .ok Term.true := by
+  simp [Erlang.erlang.«=:=/2», Term.compareExact_tuple, List.compareLex, mapsExact a b same]
+
+open Lynx.Term.Bitstring in
+/-- An n-byte segment keeps exactly n bytes of built bits. -/
+theorem segmentOfBits (n : Nat) (bits : List Bool) (size : bits.length = n * 8) :
+    binarySegment (ofBits bits) (.integer n) 8 = .ok (ofBits bits) := by
+  have whole : bits.take (n * 8) = bits := by rw [← size, List.take_length]
+  have full : bits.length ≤ bitSize (pack bits) ⟨bits.length % 8, Nat.mod_lt _ (by decide)⟩ := by
+    rw [pack_bitSize]; exact Nat.le_refl _
+  conv => lhs; unfold ofBits
+  simp only [binarySegment, pack_toBits]
+  have fits : n * 8 ≤ bitSize (pack bits) ⟨bits.length % 8, Nat.mod_lt _ (by decide)⟩ := by
+    rw [← size]; exact full
+  simp [fits, whole]
+
+/-- Enumerating an empty map gives no entries, as `cbv` leaves `mapEntries []`. -/
+theorem enumeration_nil : (Lynx.Term.mapEnumeration []).val = [] := Lynx.Term.mapEntries_nil
+
+/-- Enumerating a one-entry map gives that entry. -/
+theorem enumeration_singleton (key value : Lynx.Term) :
+    (Lynx.Term.mapEnumeration [(key, value)]).val = [(key, value)] :=
+  Lynx.Term.mapEntries_singleton key value
 
 end GridCodecProofs

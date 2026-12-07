@@ -27,8 +27,8 @@ theorem get_calls_frame_decoder (dispatch : Dispatcher) (batch tags block : Term
     (wireField : Term.getMapKeys [.atom "binary"] batch =
       [wireBytes (leading ++ (a :: b :: c :: d :: tag :: lo :: hi :: (payload ++ suffix)))])
     (typesField : Term.getMapKeys [.atom "tag_to_spec"] batch = [tags])
-    (lookup : Erlang.erlang.«map_get/2» (.integer tag.toNat) tags =
-      .ok (.tuple #[.integer tag.toNat, .atom codec, block])) :
+    (lookup : Erlang.maps.«find/2» (.integer tag.toNat) tags =
+      .ok (.tuple #[.atom "ok", .tuple #[.integer tag.toNat, .atom codec, block]])) :
     Elixir.GridCodec.Batch.TypedFrames.«get/2» dispatch batch (.integer index) =
       (do
         let reply ← Erlang.erlang.«apply/3» dispatch (.atom codec) (.atom "decode")

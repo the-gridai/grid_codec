@@ -52,6 +52,17 @@ defmodule GridCodec.Match do
 
   No full decode is performed. Each field access is an O(1) sub-binary read.
 
+  ## Null fields and short binaries
+
+  A `where` condition that reads a null field does not match, as in SQL:
+  `where count > 3` is `false` when `count` is null, and arithmetic such as
+  `band(count, 1)` is never evaluated on `nil`. A condition that mentions
+  `nil` itself keeps plain Elixir semantics, so `where count == nil` selects
+  null fields.
+
+  Non-binaries and binaries too short for the fields a matcher reads return
+  `false` (or `:no_match` with `select:`).
+
   ## Guard-compatible types
 
   All integer types (`u8`–`u64`, `i8`–`i64`), floats (`f32`, `f64`),
@@ -141,6 +152,17 @@ defmodule GridCodec.Match do
 
     binary_var = Macro.var(:__gc_bin__, __MODULE__)
 
+    # Shortest binary that holds every field this matcher reads. Shorter
+    # binaries fall through to the no-match clause instead of raising.
+    required_size =
+      all_refs
+      |> Enum.map(fn field_name ->
+        field_meta = Map.fetch!(meta, field_name)
+        offset = if header, do: field_meta.offset, else: field_meta.payload_offset
+        offset + field_meta.size
+      end)
+      |> Enum.max(fn -> 0 end)
+
     extraction_bindings =
       for field_name <- all_refs do
         field_meta = Map.fetch!(meta, field_name)
@@ -157,7 +179,7 @@ defmodule GridCodec.Match do
 
     guard_ast =
       conditions
-      |> Enum.map(&rewrite_field_refs(&1, field_names))
+      |> Enum.map(&null_safe_condition(&1, field_names))
       |> Enum.reduce(fn right, left ->
         quote(do: unquote(left) and unquote(right))
       end)
@@ -189,7 +211,9 @@ defmodule GridCodec.Match do
 
     if select_fields == [] do
       quote do
-        def unquote(name)(unquote(binary_var)) when is_binary(unquote(binary_var)) do
+        def unquote(name)(unquote(binary_var))
+            when is_binary(unquote(binary_var)) and
+                   byte_size(unquote(binary_var)) >= unquote(required_size) do
           unquote(body)
         end
 
@@ -197,7 +221,9 @@ defmodule GridCodec.Match do
       end
     else
       quote do
-        def unquote(name)(unquote(binary_var)) when is_binary(unquote(binary_var)) do
+        def unquote(name)(unquote(binary_var))
+            when is_binary(unquote(binary_var)) and
+                   byte_size(unquote(binary_var)) >= unquote(required_size) do
           unquote(body)
         end
 
@@ -212,11 +238,14 @@ defmodule GridCodec.Match do
 
   @doc false
   def validate_codec!(mod) do
+    # function_exported?/3 only sees loaded modules, so compile the codec first.
+    Code.ensure_compiled!(mod)
+
     unless function_exported?(mod, :__match_meta__, 0) do
       raise CompileError,
         description:
           "#{inspect(mod)} does not export __match_meta__/0. " <>
-            "Ensure it uses GridCodec.Struct and is compiled before this module."
+            "Ensure it uses GridCodec.Struct."
     end
   end
 
@@ -226,6 +255,35 @@ defmodule GridCodec.Match do
 
   defp unwrap_where({:where, _, [expr]}), do: expr
   defp unwrap_where(expr), do: expr
+
+  # A condition that reads a null field does not match, as in SQL, unless it
+  # mentions `nil` itself (`where count == nil`), which keeps plain Elixir
+  # semantics so callers can still select null fields.
+  @doc false
+  def null_safe_condition(condition, field_set) do
+    refs = find_field_refs(condition, field_set)
+    rewritten = rewrite_field_refs(condition, field_set)
+
+    if refs == [] or mentions_nil?(condition) do
+      rewritten
+    else
+      refs
+      |> Enum.reverse()
+      |> Enum.map(fn ref -> quote(do: unquote(Macro.var(ref, __MODULE__)) != nil) end)
+      |> Enum.concat([rewritten])
+      |> Enum.reduce(fn right, left -> quote(do: unquote(left) and unquote(right)) end)
+    end
+  end
+
+  defp mentions_nil?(ast) do
+    {_ast, found} =
+      Macro.prewalk(ast, false, fn
+        nil, _found -> {nil, true}
+        node, found -> {node, found}
+      end)
+
+    found
+  end
 
   @doc false
   def find_field_refs(ast, field_set) do

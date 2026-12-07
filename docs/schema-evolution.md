@@ -76,8 +76,26 @@ an older binary:
    prefix in a historical payload, the decoder synthesizes the missing sentinel:
    optional fields decode as `nil`, and `:required` fields use `:default` or
    return `{:error, {:required_field_absent, field}}`.
+   By default this applies to every trailing variable-length field, so a
+   message truncated at a field boundary also decodes. Codecs can opt into a
+   version check; see [Appending variable-length fields](#appending-variable-length-fields).
 
 This happens automatically. No custom migration code is needed.
+
+### Direct field access assumes the current layout
+
+Only `decode` uses the header's `block_length`. The direct-access paths —
+`MyCodec.get/3`, `MyCodec.compare/5`, `MyCodec.match/2`, `GridCodec.get/2`,
+`GridCodec.compare/5`, `defmatch` predicates, `GridCodec.Transcoder` field reads
+and `GridCodec.BinaryInspector` — read each fixed field at its offset in the
+reading codec's current layout, without a header check. That keeps them to a
+single binary match.
+
+For a binary from an older writer with a shorter fixed block, a field added
+since then is read from the bytes after that writer's block (variable data or a
+group header) and does not come back as `nil`. If a consumer can receive older
+binaries, `decode` them, or only access fields that every writer version has.
+Binary validation (`validate_binary/1`) does check `block_length`.
 
 ## The `:since` Option
 
@@ -262,9 +280,11 @@ check's `nil` branch is unreachable by construction.
 
 ### What `:since` does and doesn't do
 
-`:since` is metadata — it records the version that introduced the field and
-lets `mix grid_codec.breaking` reason about the change. It does **not**
-change the decoder's null-padding or required-enforcement behavior. Use
+`:since` records the version that introduced the field and lets
+`mix grid_codec.breaking` reason about the change. For fixed-block fields it
+does **not** change the decoder's null-padding or required-enforcement
+behavior. For variable-length fields it decides whether a missing field is
+allowed; see [Appending variable-length fields](#appending-variable-length-fields). Use
 `:since` in combination with one of the recipes above, not as a substitute
 for them.
 
@@ -277,6 +297,30 @@ appended `:required` fixed-block field **without a `:default`**. Adding a
 Variable-length additions report `WIRE_VAR_FIELD_ADDED` at `:info` severity by
 default so teams explicitly review reader version requirements; GridCodec
 0.41.3+ readers can synthesize missing optional var-data as `nil`.
+
+### Appending variable-length fields
+
+Append a variable-length field the same way as a fixed one: bump `version:`
+and give the field `since:` equal to the new version. Messages from older
+writers then read the field as `nil` (or its `:default`).
+
+By default a missing trailing variable-length field always reads as absent,
+whatever the header version says. That keeps working for fields appended
+without `version:` and `since:`, but it also means a message cut at a field
+boundary (by a short read or a transport bug) decodes as a valid message.
+
+Set `absent_var_fields: :by_version` on a codec (or
+`config :grid_codec, absent_var_fields: :by_version` for every codec) to check
+the header version: a field may be missing only if the writer's version is
+below its `since:` (default 1). Otherwise `decode` returns
+`{:error, :invalid_binary}`. Header-less decoding (`header: false` without the
+header metadata) has no version and is never checked.
+
+Before turning the check on, make sure every variable-length field that was
+appended after a codec's first version has `since:`. For a field appended
+without a version bump, set `since:` to one above the version its older
+messages carry and bump `version:` to match. Otherwise those stored messages
+fail to decode.
 
 If your project wants to forbid variable-length appends entirely, escalate the
 rule in `.grid_codec.exs`:

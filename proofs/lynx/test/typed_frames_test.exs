@@ -40,7 +40,9 @@ defmodule GridCodec.Lynx.TypedFramesTest do
 
   defp overflow_reason(payload) do
     length = Integer.to_string(byte_size(payload))
-    {:argument_error, <<"TypedFrames payload length ", length::binary, " exceeds u16 max (65535)">>}
+
+    {:argument_error,
+     <<"TypedFrames payload length ", length::binary, " exceeds u16 max (65535)">>}
   end
 
   defp wire_entries?([]), do: true
@@ -100,7 +102,6 @@ defmodule GridCodec.Lynx.TypedFramesTest do
     prelude "lean"
     postlude("typed_frame_lean")
 
-    cutoff &:erlang.list_to_tuple/1
     cutoff &Map.new/2
 
     law typed_frame_writer_emits_positional_octets(sequence, tag, payload),
@@ -108,27 +109,27 @@ defmodule GridCodec.Lynx.TypedFramesTest do
         is_integer(sequence) and sequence >= 0 and sequence <= 4_294_967_295 and
           is_integer(tag) and tag >= 0 and tag <= 255 and
           is_binary(payload) and byte_size(payload) <= 65_535,
-      expects: frame(sequence, tag, payload) === positional_octets(sequence, tag, payload),
+      ensures: frame(sequence, tag, payload) === positional_octets(sequence, tag, payload),
       proof: ~LEAN"exact GridCodecProofs.TypedFrameWriter.emits sequence tag payload requires"
 
     law typed_frame_writer_rejects_every_oversized_payload(payload),
       requires: is_binary(payload) and byte_size(payload) > 65_535,
-      expects: outcome(payload) === overflow_reason(payload),
+      ensures: outcome(payload) === overflow_reason(payload),
       proof: ~LEAN"exact GridCodecProofs.TypedFrameWriter.overflow payload requires"
 
     law typed_frame_batch_writer_preserves_every_frame(entries),
       requires: wire_entries?(entries) and frame_bytes(entries) <= 4_294_967_291,
-      expects: encode_wire_entries(entries) === reference_batch(entries),
+      ensures: encode_wire_entries(entries) === reference_batch(entries),
       proof: ~LEAN"exact GridCodecProofs.TypedFrameBatch.batch_matches_reference entries requires"
 
     law typed_frame_batch_length_is_checked(bytes),
       requires: is_integer(bytes) and bytes >= 0,
-      expects: batch_size_result(bytes) === expected_batch_size(bytes),
+      ensures: batch_size_result(bytes) === expected_batch_size(bytes),
       proof: ~LEAN"exact GridCodecProofs.TypedFrameBatch.checked_batch_length bytes requires"
 
     law typed_frames_reject_every_short_header(input, type_specs),
       requires: is_binary(input) and byte_size(input) < 8,
-      expects:
+      ensures:
         TypedFrames.decode(input, type_specs) ===
           {:error, {:insufficient_data, byte_size(input), 8}},
       proof: ~LEAN"""
@@ -148,13 +149,13 @@ defmodule GridCodec.Lynx.TypedFramesTest do
       """
 
     law typed_frames_reject_invalid_body_size,
-      expects:
+      ensures:
         TypedFrames.decode(<<3::little-32, 0::little-32>>, []) ===
           {:error, {:invalid_body_size, 3}}
 
     law typed_frames_reject_frames_outside_the_body(suffix),
       requires: is_binary(suffix),
-      expects:
+      ensures:
         TypedFrames.decode(empty_body_claiming_one_frame(suffix), []) ===
           {:error, :truncated_frame},
       proof: ~LEAN"""
@@ -190,13 +191,13 @@ defmodule GridCodec.Lynx.TypedFramesTest do
       """
 
     law typed_frames_reject_payloads_outside_the_body,
-      expects:
+      ensures:
         TypedFrames.decode(<<11::little-32, 1::little-32, 0::little-32, 0, 1::little-16, 42>>, []) ===
           {:error, :truncated_frame},
       proof: ~LEAN"cbv"
 
     law typed_frames_reject_unaccounted_declared_bytes,
-      expects:
+      ensures:
         TypedFrames.decode(<<5::little-32, 0::little-32, 42>>, []) ===
           {:error, :unexpected_frame_data},
       proof: ~LEAN"cbv"
@@ -207,7 +208,7 @@ defmodule GridCodec.Lynx.TypedFramesTest do
 
     law typed_frames_reject_invalid_indices(count, index, binary, offsets, specs, tags),
       requires: is_integer(count) and is_integer(index) and (index < 0 or index >= count),
-      expects:
+      ensures:
         at_index(count, index, binary, offsets, specs, tags) ===
           {:error, {:index_out_of_bounds, index, count}},
       proof: ~LEAN"""

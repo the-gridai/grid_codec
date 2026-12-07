@@ -23,7 +23,7 @@ local macro "evalHookWriters" : tactic => `(tactic|
    Elixir.GridCodec.Struct.Lifecycle.«normalize_hook_result/3»,
    Term.getMapKeys, Term.list, Erlang.erlang.«is_integer/1», Erlang.erlang.«is_atom/1»,
    Erlang.erlang.«is_list/1», Erlang.erlang.«is_map/1», Erlang.lists.«keyfind/3»,
-   Erlang.maps.«update/3», Lynx.Except.andAlso,
+   Erlang.maps.«update/3», Term.mapPut, Lynx.Except.andAlso,
    Elixir.Keyword.«get/3», Elixir.Map.«from_struct/1», Erlang.maps.«remove/2»,
    Lynx.Except.tryWith, Term.true, Term.false, *]))
 

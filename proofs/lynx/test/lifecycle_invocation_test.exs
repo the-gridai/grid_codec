@@ -49,7 +49,7 @@ defmodule GridCodec.Lynx.LifecycleInvocationTest do
 
     law before_encode_repairs_every_required_octet(value),
       requires: is_integer(value) and value >= 0 and value < 254,
-      expects: encodings({:write, value}) === writer_reference(value),
+      ensures: encodings({:write, value}) === writer_reference(value),
       proof: ~LEAN"""
       apply GridCodecProofs.at_depth 0
       intro extra
@@ -58,7 +58,7 @@ defmodule GridCodec.Lynx.LifecycleInvocationTest do
       """
 
     law before_encode_preserves_every_rejection_reason(reason),
-      expects: encodings({:stop, reason}) === refusals(reason),
+      ensures: encodings({:stop, reason}) === refusals(reason),
       proof: ~LEAN"""
       apply GridCodecProofs.at_depth 0
       intro extra
@@ -67,7 +67,7 @@ defmodule GridCodec.Lynx.LifecycleInvocationTest do
       """
 
     law before_encode_rejects_invalid_returns_with_the_original_reason(reason),
-      expects: encodings({:invalid, reason}) === invalid_returns(reason),
+      ensures: encodings({:invalid, reason}) === invalid_returns(reason),
       proof: ~LEAN"""
       apply GridCodecProofs.at_depth 0
       intro extra
@@ -146,7 +146,7 @@ defmodule GridCodec.Lynx.LifecycleInvocationTest do
           suffix
         ),
         requires: is_binary(suffix) and is_integer(value) and value >= 0 and value <= 255,
-        expects: decodings(value, origin, suffix) === reader_reference(value, origin),
+        ensures: decodings(value, origin, suffix) === reader_reference(value, origin),
         proof: ~LEAN"exact GridCodecProofs.LifecycleReaders.checkAll value origin suffix requires"
   end
 end

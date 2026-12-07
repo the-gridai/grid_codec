@@ -106,7 +106,7 @@ defmodule GridCodec.Lynx.WideIntegerTest do
 
     law unsigned_integer_getters_agree_with_wire_arithmetic(input, offset, width),
       requires: complete_word?(input, offset, width),
-      expects:
+      ensures:
         unsigned_readers(input, offset, width) ===
           {unsigned_reference(input, offset, width), unsigned_reference(input, offset, width)},
       proof: ~LEAN"""
@@ -117,7 +117,7 @@ defmodule GridCodec.Lynx.WideIntegerTest do
 
     law signed_integer_getters_agree_with_twos_complement(input, offset, width),
       requires: complete_word?(input, offset, width),
-      expects:
+      ensures:
         signed_readers(input, offset, width) ===
           {signed_reference(input, offset, width), signed_reference(input, offset, width)},
       proof: ~LEAN"""

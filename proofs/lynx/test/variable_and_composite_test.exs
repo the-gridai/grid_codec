@@ -27,19 +27,19 @@ defmodule GridCodec.Lynx.VariableAndCompositeTest do
     cutoff &ArgumentError.exception/1
 
     law lengths_count_bytes_and_payload_is_preserved,
-      expects:
+      ensures:
         Types.String.encode8("é") === <<2, 0xC3, 0xA9>> and
           Types.String.encode16("é") === <<2, 0, 0xC3, 0xA9>> and
           Types.String.encode32("é") === <<2, 0, 0, 0, 0xC3, 0xA9>>
 
     law decoding_preserves_the_remainder,
-      expects:
+      ensures:
         Types.String.decode8(<<2, 0, 255, 7>>) === {<<0, 255>>, <<7>>} and
           Types.String.decode16(<<2, 0, 0, 255, 7>>) === {<<0, 255>>, <<7>>} and
           Types.String.decode32(<<2, 0, 0, 0, 0, 255, 7>>) === {<<0, 255>>, <<7>>}
 
     law normalizes_empty_and_nil,
-      expects:
+      ensures:
         Types.String.encode8("") === Types.String.encode8(nil) and
           Types.String.encode16("") === Types.String.encode16(nil) and
           Types.String.encode32("") === Types.String.encode32(nil) and
@@ -53,17 +53,17 @@ defmodule GridCodec.Lynx.VariableAndCompositeTest do
     cutoff &UUIDString.format_uuid/1
 
     law raw_uuid_and_null,
-      expects:
+      ensures:
         UUID.get_value(<<9, @uuid::binary, 7>>, 1, :little) === @uuid and
           UUID.get_value(<<0::128>>, 0, :little) === nil
 
     law uuid_v7_timestamp_uses_the_leading_48_bits,
-      expects:
+      ensures:
         UUID.v7_timestamp(<<1, 2, 3, 4, 5, 6, 0x70, 0::72>>) === 0x010203040506 and
           UUID.v7_timestamp(@uuid) === nil
 
     law text_and_prefixed_id_getters_return_nil_for_zero_wire_value,
-      expects:
+      ensures:
         UUIDString.get_value(<<0::128>>, 0, :little) === nil and
           UserRecord.get(<<17, 0, 20, 0, 0, 0, 1, 0, 0::136>>, :id) === nil
   end
@@ -85,7 +85,7 @@ defmodule GridCodec.Lynx.VariableAndCompositeTest do
       requires:
         is_integer(timestamp) and timestamp >= 0 and timestamp < @uuid_timestamp_limit and
           is_integer(trailing) and trailing >= 0 and trailing < @uuid_trailing_limit,
-      expects: UUID.v7_timestamp(<<timestamp::48, 7::4, trailing::76>>) === timestamp,
+      ensures: UUID.v7_timestamp(<<timestamp::48, 7::4, trailing::76>>) === timestamp,
       proof: ~LEAN"""
       cases timestamp <;> cases trailing <;>
         simp [«uuid_v7_reads_every_timestamp_independently_of_trailing_bits:requires/2»,
@@ -152,7 +152,7 @@ defmodule GridCodec.Lynx.VariableAndCompositeTest do
     cutoff &Types.Decimal.from_float/1
 
     law unix_timestamps_use_signed_little_endian_and_zero_null,
-      expects:
+      ensures:
         TimestampMicros.encode_value(-257) === <<255, 254, 255, 255, 255, 255, 255, 255>> and
           TimestampNanos.encode_value(-257) === <<255, 254, 255, 255, 255, 255, 255, 255>> and
           TimestampMicros.get_value(<<255, 254, 255, 255, 255, 255, 255, 255>>, 0, :little) ===
@@ -160,25 +160,25 @@ defmodule GridCodec.Lynx.VariableAndCompositeTest do
           TimestampNanos.get_value(<<0::64>>, 0, :little) === nil
 
     law datetime_integer_wire_and_null,
-      expects:
+      ensures:
         DateTimeMicros.encode_value(1_000) === <<0xE8, 3, 0, 0, 0, 0, 0, 0>> and
           DateTimeNanos.encode_value(1_000) === <<0xE8, 3, 0, 0, 0, 0, 0, 0>> and
           DateTimeMicros.get_value(<<0::64>>, 0, :little) === nil and
           DateTimeNanos.get_value(<<0::64>>, 0, :little) === nil
 
     law decimal_mantissa_and_exponent,
-      expects:
+      ensures:
         Types.Decimal.encode_value({-257, -2}) === <<255, 254, 255, 255, 255, 255, 255, 255, 254>> and
           Types.Decimal.decode_binary(<<255, 254, 255, 255, 255, 255, 255, 255, 254>>) ===
             %Decimal{sign: -1, coef: 257, exp: -2}
 
     law positive_decimal_uses_the_same_wire_format,
-      expects:
+      ensures:
         PriceRecord.get(<<9, 0, 21, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 254>>, :price) ===
           %Decimal{sign: 1, coef: 257, exp: -2}
 
     law decimal_null_ignores_exponent,
-      expects: Types.Decimal.decode_binary(<<0, 0, 0, 0, 0, 0, 0, 128, 127>>) === nil
+      ensures: Types.Decimal.decode_binary(<<0, 0, 0, 0, 0, 0, 0, 128, 127>>) === nil
   end
 
   laws "custom type wire formats", options: [maxRecDepth: 8192] do
@@ -198,14 +198,14 @@ defmodule GridCodec.Lynx.VariableAndCompositeTest do
     """
 
     law enum_known_unknown_and_null,
-      expects:
+      ensures:
         Side.encode(:ask) === <<2>> and
           Side.decode(<<1, 7>>) === {:bid, <<7>>} and
           Side.decode(<<100, 7>>) === {100, <<7>>} and
           Side.decode(<<255, 7>>) === {nil, <<7>>}
 
     law bitset_flag_positions,
-      expects:
+      ensures:
         Permissions.encode(MapSet.new([:read, :write])) === <<1, 2>> and
           Permissions.to_integer(Permissions.decode(<<0x81, 0x82>>)) === 513,
       proof: ~LEAN"""
@@ -215,7 +215,7 @@ defmodule GridCodec.Lynx.VariableAndCompositeTest do
       """
 
     law char_array_padding_and_truncation,
-      expects:
+      ensures:
         Symbol.encode("xy") === <<?x, ?y, 0, 0>> and
           Symbol.encode("abcdef") === "abcd" and
           Symbol.decode(<<?x, ?y, 0, ?z, 7>>) === "xy",

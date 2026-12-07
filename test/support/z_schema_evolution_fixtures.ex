@@ -553,3 +553,23 @@ defmodule GridCodec.TestSupport.SchemaEvo.InlineGroupReqV2 do
     end
   end
 end
+
+# Older writer / newer reader pair for direct field access (issue #38).
+defmodule GridCodec.TestSupport.SchemaEvo.DirectV1 do
+  use GridCodec.Struct, template_id: 9947, version: 1
+
+  defcodec do
+    field :id, :u64
+    field :name, :string
+  end
+end
+
+defmodule GridCodec.TestSupport.SchemaEvo.DirectV2 do
+  use GridCodec.Struct, template_id: 9947, version: 2
+
+  defcodec do
+    field :id, :u64
+    field :score, :u32, since: 2
+    field :name, :string
+  end
+end

@@ -7,6 +7,111 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- **Direct field access and older writers** — `get`, `compare`, `match`,
+  `GridCodec.get/2`, `GridCodec.compare/5` and `GridCodec.BinaryInspector`
+  now document that they read fixed fields at the reading codec's current
+  offsets without checking the header's `block_length`. A field added after an
+  older writer's version reads the bytes after that writer's fixed block rather
+  than `nil`; use `decode` for binaries that may come from older versions. The
+  behavior is pinned by a test and described in `docs/schema-evolution.md`
+  (#38).
+
+### Fixed
+
+- **Truncated variable-length data** — the new codec option
+  `absent_var_fields: :by_version` (or
+  `config :grid_codec, absent_var_fields: :by_version`) makes `decode` return
+  `{:error, :invalid_binary}` when a message ends before a variable-length
+  field that its header version includes (the field's `since:`, default 1, is
+  at or below that version), instead of decoding the field as `nil` or its
+  default. Fields added in a later version still read as absent from older
+  writers, and header-less decoding is never checked. The default, `:allow`,
+  keeps the current reading, because codecs that appended string fields
+  without `version:` and `since:` rely on it for their stored messages
+  (#33).
+  *Migration:* none for the default. Before opting in, give every appended
+  variable-length field the `since:` of the version that added it; see
+  `docs/schema-evolution.md`.
+- **Batch reads of unknown tags and short envelopes** —
+  `GridCodec.Batch.PaddedUnion.get/2` and `GridCodec.Batch.TypedFrames.get/2`
+  (and so `GridCodec.Batch.get/2`) return `{:error, {:unknown_tag, tag}}` for
+  an entry whose tag is not in the spec list, instead of raising `KeyError`.
+  `PaddedUnion.get/2` returns
+  `{:error, {:truncated_entry, tag, block_length, available}}` when the tag's
+  block does not fit the envelope, instead of raising `ArgumentError`.
+  `decode/2` still accepts such batches, so a batch written before a larger
+  type joined the union keeps reading its original entries. `stream/1` and
+  `to_list/1` still raise on these entries, now with `MatchError`.
+  *Migration:* code that rescued `KeyError` or `ArgumentError` around `get/2`
+  should match the new error tuples instead; `get/2` already returned
+  `{:error, term()}` for out-of-range indices.
+- **`:f32` overflow under validation** — values whose magnitude rounds to
+  infinity in single precision (`>= 2^128 - 2^103`) are rejected by codecs
+  that validate (`validate: true` or `config :grid_codec, validate: true`)
+  with an `:out_of_range` `GridCodec.ValidationError`. Before, they were
+  written as infinity on OTP 29 and read back as `nil` (earlier OTP releases
+  raise `ArgumentError` from the binary constructor). Codecs without
+  validation are unchanged. `GridCodec.Types.F32.encodable?/1` reports
+  whether a number fits.
+  *Migration:* if a validating codec now returns this error, the value was
+  already being lost; store it as `:f64`, or clamp it or set it to `nil`
+  before encoding.
+- **Float null sentinel** — `:f32` and `:f64` fields write `nil` (or a missing
+  value) as their documented quiet-NaN sentinel and read it back as `nil`.
+  Before, `encode` failed on `nil`, `get_value/3` and getters raised
+  `MatchError` on the sentinel, and adding a float field with `since:` made
+  every older message decode to `{:error, :invalid_binary}`, because
+  version-aware padding inserts the sentinel and BEAM float patterns reject
+  NaN. Float words are now read as integers and converted with
+  `F32.from_bits/1` / `F64.from_bits/1`; every NaN and infinity on the wire
+  reads as `nil`, since the BEAM cannot represent them. Float
+  `wire_format:` fields write the same sentinel for `nil`.
+
+- **Batch counts no longer wrap** — `Batch.PaddedUnion.encode/2` and
+  `Batch.PerTypeGroups.encode/2` raise `ArgumentError` for more than 65,535
+  entries (of one type, for per-type groups), more than 255 types, or an entry
+  wider than the u16 header allows, as `GridCodec.Group` and typed frames
+  already do. Before, 65,537 entries encoded as a batch that decoded with a
+  count of 1. `PaddedUnion.decode/2` also returns
+  `{:error, {:invalid_envelope_size, size, 5}}` for an envelope smaller than
+  its sequence and tag instead of letting `get/2` crash later.
+
+- **`Json.from_map/3` keeps `false` fields** — an atom key holding `false` no
+  longer falls through to the string key, which turned the field into `nil`, so
+  `to_map/2` followed by `from_map/3` round-trips boolean fields (#39).
+
+- **Transcoder module load order** — `use GridCodec.Transcoder` compiles its
+  source and target before inspecting them, and decides at compile time whether
+  to call `source.validate_binary/1`. A transcoder compiled before its source
+  no longer fails with a missing `__match_meta__/0` error. One compiled before
+  its target no longer skips `target.new_binary/1` under `validate: :target`
+  or `:both`. Source validation no longer passes invalid input when the source
+  module has not been loaded yet. `use GridCodec.Dispatch` and `defmatch` also
+  compile their codecs first, so they no longer fail when compiled before them
+  (#37).
+- **Bitset padding for absent fields** — bitsets now report `null_value/0` as
+  `0`, the empty set that `nil` already encodes to. A bitset field appended in
+  a later version, or appended to a group entry, previously read every
+  declared flag as set from an older writer's message.
+- **Malformed decode tails** — `decode/2` returns `{:error, :invalid_binary}`
+  when a string field or group is truncated instead of raising
+  `ArgumentError`. A scalar framed-group entry whose frame holds bytes beyond
+  its value, and a variable-length field with a partial length prefix, are now
+  rejected instead of being read as valid or absent.
+- **Short binaries in `defmatch`** — generated matchers return `false` (or
+  `:no_match` with `select:`) for a binary too short to hold the fields they
+  read, instead of raising `MatchError`.
+- **Null fields in `defmatch`** — a `where` condition that reads a null field
+  no longer matches, so `where count > 3` is `false` for a null `count`, and
+  `band/2` or arithmetic on a null field no longer raises. Conditions that
+  mention `nil` themselves, such as `where count == nil`, keep plain Elixir
+  semantics.
+- **Copying char-array getters** — `get(bin, field, copy: true)` on a
+  char-array field no longer makes the Elixir 1.20 type checker warn at the
+  call site.
+
 ## [0.51.1] - 2026-10-28
 
 ### Fixed

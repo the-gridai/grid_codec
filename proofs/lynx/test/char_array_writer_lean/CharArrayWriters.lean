@@ -248,7 +248,7 @@ theorem strictWriters (data size : Term)
         with «char_array_strict_writers_pad_every_in_range_field:ensures/2» «strict/2»
         «direct_strict/2» «field_strict/2»
 
-private def decimalBytes (n : Int) : List UInt8 := n.repr.toByteArray.data.toList
+private def decimalBytes (n : Int) : List UInt8 := Lynx.Conversions.signedRadix 10 n
 
 private theorem decimalSegment (n : Int) :
     Erlang.erlang.«integer_to_binary/1» (.integer n) = .ok (wireBytes (decimalBytes n)) := rfl
@@ -260,12 +260,6 @@ private theorem sizePrefix :
 private theorem limitPrefix :
     integerSegment (.integer 13327092890432802983799810026965321301207983739757425222757935136)
       (.integer 216) 1 false = .ok (wireBytes " exceeds char array length ".toUTF8.data.toList) := by cbv
-
-private theorem argumentErrorFields (message : Term) :
-    Term.getMapKeys [.atom "__struct__", .atom "message"]
-        (.map [(.atom "message", message), (.atom "__exception__", .atom "true"),
-          (.atom "__struct__", .atom "Elixir.ArgumentError")]) =
-      [.atom "Elixir.ArgumentError", message] := rfl
 
 theorem overflowWriters (data size : Term)
     (valid : «char_array_strict_writers_reject_every_oversized_field:requires/2» data size = .ok Term.true) :
@@ -298,7 +292,7 @@ theorem overflowWriters (data size : Term)
     simp only [Term.getMapKeys_single, lookup, Option.toList]
     simp [wireBytes, size, notEqual, notShort, Lynx.Except.tryWith, Lynx.Exception.classTerm,
       Lynx.Exception.reason]
-    simp [decimalSegment, sizePrefix, limitPrefix, byteSegment, appendBytes, argumentErrorFields,
+    simp [decimalSegment, sizePrefix, limitPrefix, byteSegment, appendBytes, Term.getMapKeys,
       Except.bind]
 
 end GridCodecProofs.CharArrayWriters

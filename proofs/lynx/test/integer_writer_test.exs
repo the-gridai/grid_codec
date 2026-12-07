@@ -124,18 +124,18 @@ defmodule GridCodec.Lynx.IntegerWriterTest do
 
     law unsigned_integer_writers_emit_positional_octets(data, fallback, width),
       requires: valid_unsigned_input?(data, fallback, width),
-      expects:
+      ensures:
         unsigned(data, fallback, width) === reference(data, fallback, width, 2 * half(width) - 1),
       proof: ~LEAN"exact GridCodecProofs.unsignedWriters data fallback width requires"
 
     law signed_integer_writers_emit_positional_octets(data, fallback, width),
       requires: valid_signed_input?(data, fallback, width),
-      expects: signed(data, fallback, width) === reference(data, fallback, width, -half(width)),
+      ensures: signed(data, fallback, width) === reference(data, fallback, width, -half(width)),
       proof: ~LEAN"exact GridCodecProofs.signedWriters data fallback width requires"
 
     law enum_writers_emit_positional_octets(data, fallback, width),
       requires: valid_enum_input?(data, fallback, width),
-      expects:
+      ensures:
         enum_writers(data, fallback, width) ===
           enum_reference(data, fallback, width, 2 * half(width) - 1),
       proof: ~LEAN"exact GridCodecProofs.enumWriters data fallback width requires"

@@ -185,7 +185,7 @@ defmodule GridCodec.Lynx.StringErrorsTest do
 
     law longer_strings_reject_lengths_above_their_prefix_limit(bytes),
       requires: is_binary(bytes) and byte_size(bytes) > 65_535,
-      expects: observed_overflows(bytes) === overflow_reference(bytes),
+      ensures: observed_overflows(bytes) === overflow_reference(bytes),
       proof: ~LEAN"""
       cases bytes <;>
         simp [«longer_strings_reject_lengths_above_their_prefix_limit:requires/1», Erlang.erlang.«is_binary/1»] at requires
@@ -252,7 +252,7 @@ defmodule GridCodec.Lynx.StringErrorsTest do
                 Erlang.erlang.«is_binary/1», Int.not_le.mpr length16, length32, Int.not_le.mpr,
                 interpolation, integer, decimalMax, literalMax, segment, append,
                 messagePrefix, u16LimitText, u32LimitText, suffix,
-                exception, GridCodecProofs.argumentErrorMap, Bind.bind, Except.bind, Lynx.Except.andAlso,
+                exception, ↓GridCodecProofs.argumentError_keys, GridCodecProofs.argumentErrorBindings, Bind.bind, Except.bind, Lynx.Except.andAlso,
                 Lynx.Except.tryWith, Lynx.Exception.classTerm, Lynx.Exception.reason,
                 Lynx.Term.getMapKeys, Erlang.erlang.«=:=/2»]
       · simp [aligned] at requires
@@ -260,7 +260,7 @@ defmodule GridCodec.Lynx.StringErrorsTest do
 
     law string_readers_reject_every_short_prefix(bytes),
       requires: is_binary(bytes) and byte_size(bytes) < 4,
-      expects: observed_short_headers(bytes) === short_header_reference(bytes),
+      ensures: observed_short_headers(bytes) === short_header_reference(bytes),
       proof: ~LEAN"""
       cases bytes <;>
         simp [«string_readers_reject_every_short_prefix:requires/1», Erlang.erlang.«is_binary/1»] at requires
@@ -308,7 +308,7 @@ defmodule GridCodec.Lynx.StringErrorsTest do
               Elixir.GridCodec.Types.String.«decode16/1», Elixir.GridCodec.Types.String.«decode32/1»,
               Elixir.GridCodec.Types.String8.«decode/1», Elixir.GridCodec.Types.String16.«decode/1»,
               Elixir.GridCodec.Types.String32.«decode/1», below1, below2, below4, size, no8, no16, no32,
-              literal8, literal16, literal32, exception, GridCodecProofs.argumentErrorMap,
+              literal8, literal16, literal32, exception, ↓GridCodecProofs.argumentError_keys, GridCodecProofs.argumentErrorBindings,
               Bind.bind, Except.bind, Pure.pure, Except.pure,
               Lynx.Term.Bitstring.extract, Lynx.Except.tryWith, Lynx.Exception.classTerm, Lynx.Exception.reason,
               Lynx.Term.getMapKeys, Erlang.erlang.«=:=/2»]
@@ -319,7 +319,7 @@ defmodule GridCodec.Lynx.StringErrorsTest do
 
     law string8_rejects_every_truncated_payload(bytes),
       requires: is_binary(bytes) and byte_size(bytes) >= 1 and truncated8?(bytes),
-      expects: observed8(bytes) === expected8(bytes),
+      ensures: observed8(bytes) === expected8(bytes),
       proof: ~LEAN"""
       cases bytes <;>
         simp [«string8_rejects_every_truncated_payload:requires/1», Erlang.erlang.«is_binary/1»] at requires
@@ -345,7 +345,7 @@ defmodule GridCodec.Lynx.StringErrorsTest do
         have nonnegative : 0 ≤ length := by omega
         have cannotRead : Lynx.Term.Bitstring.matchBinary (GridCodecProofs.wireBytes body) (.integer length) 8 = none := by
           have unavailable : ¬ length.toNat * 8 ≤ body.length * 8 := by omega
-          simp [Lynx.Term.Bitstring.matchBinary, GridCodecProofs.wireBytes, GridCodecProofs.aligned_bit_length,
+          simp [Lynx.Term.Bitstring.matchBinary_eq_bitwise, GridCodecProofs.wireBytes, GridCodecProofs.aligned_bit_length,
             ByteArray.size, unavailable, nonnegative]
         refine ⟨1, fun depth enough => ?_⟩
         cases depth with
@@ -380,7 +380,7 @@ defmodule GridCodec.Lynx.StringErrorsTest do
               Lynx.Term.Bitstring.extract_some,
               GridCodecProofs.interpolateInt, GridCodecProofs.integer_to_binary_bytes,
               GridCodecProofs.binarySegment_wireBytes, GridCodecProofs.append_wireBytes,
-              diagnosticPrefix, diagnosticMiddle, exception, GridCodecProofs.argumentErrorMap,
+              diagnosticPrefix, diagnosticMiddle, exception, ↓GridCodecProofs.argumentError_keys, GridCodecProofs.argumentErrorBindings,
               Bind.bind, Except.bind, Pure.pure, Except.pure, Lynx.Except.tryWith,
               Lynx.Exception.classTerm, Lynx.Exception.reason, Lynx.Term.getMapKeys, Erlang.erlang.«=:=/2»]
       · simp [aligned] at requires
@@ -388,7 +388,7 @@ defmodule GridCodec.Lynx.StringErrorsTest do
 
     law string16_rejects_every_truncated_payload(bytes),
       requires: is_binary(bytes) and byte_size(bytes) >= 2 and truncated16?(bytes),
-      expects: observed16(bytes) === expected16(bytes),
+      ensures: observed16(bytes) === expected16(bytes),
       proof: ~LEAN"""
       cases bytes <;>
         simp [«string16_rejects_every_truncated_payload:requires/1», Erlang.erlang.«is_binary/1»] at requires
@@ -415,7 +415,7 @@ defmodule GridCodec.Lynx.StringErrorsTest do
         have nonnegative : 0 ≤ length := by omega
         have cannotRead : Lynx.Term.Bitstring.matchBinary (GridCodecProofs.wireBytes body) (.integer length) 8 = none := by
           have unavailable : ¬ length.toNat * 8 ≤ body.length * 8 := by omega
-          simp [Lynx.Term.Bitstring.matchBinary, GridCodecProofs.wireBytes, GridCodecProofs.aligned_bit_length,
+          simp [Lynx.Term.Bitstring.matchBinary_eq_bitwise, GridCodecProofs.wireBytes, GridCodecProofs.aligned_bit_length,
             ByteArray.size, unavailable, nonnegative]
         refine ⟨1, fun depth enough => ?_⟩
         cases depth with
@@ -440,7 +440,7 @@ defmodule GridCodec.Lynx.StringErrorsTest do
             GridCodecProofs.matchBitTail_wireBytes, Lynx.Term.Bitstring.extract_some,
             GridCodecProofs.interpolateInt, GridCodecProofs.integer_to_binary_bytes,
             GridCodecProofs.binarySegment_wireBytes, GridCodecProofs.append_wireBytes,
-            diagnosticPrefix, diagnosticMiddle, exception, GridCodecProofs.argumentErrorMap,
+            diagnosticPrefix, diagnosticMiddle, exception, ↓GridCodecProofs.argumentError_keys, GridCodecProofs.argumentErrorBindings,
             Bind.bind, Except.bind, Pure.pure, Except.pure, Lynx.Except.tryWith,
             Lynx.Exception.classTerm, Lynx.Exception.reason, Lynx.Term.getMapKeys, Erlang.erlang.«=:=/2»]
       · simp [aligned] at requires
@@ -448,7 +448,7 @@ defmodule GridCodec.Lynx.StringErrorsTest do
 
     law string32_rejects_every_truncated_payload(bytes),
       requires: is_binary(bytes) and byte_size(bytes) >= 4 and truncated32?(bytes),
-      expects: observed32(bytes) === expected32(bytes),
+      ensures: observed32(bytes) === expected32(bytes),
       proof: ~LEAN"""
       cases bytes <;>
         simp [«string32_rejects_every_truncated_payload:requires/1», Erlang.erlang.«is_binary/1»] at requires
@@ -475,7 +475,7 @@ defmodule GridCodec.Lynx.StringErrorsTest do
         have nonnegative : 0 ≤ length := by omega
         have cannotRead : Lynx.Term.Bitstring.matchBinary (GridCodecProofs.wireBytes body) (.integer length) 8 = none := by
           have unavailable : ¬ length.toNat * 8 ≤ body.length * 8 := by omega
-          simp [Lynx.Term.Bitstring.matchBinary, GridCodecProofs.wireBytes, GridCodecProofs.aligned_bit_length,
+          simp [Lynx.Term.Bitstring.matchBinary_eq_bitwise, GridCodecProofs.wireBytes, GridCodecProofs.aligned_bit_length,
             ByteArray.size, unavailable, nonnegative]
         refine ⟨1, fun depth enough => ?_⟩
         cases depth with
@@ -499,7 +499,7 @@ defmodule GridCodec.Lynx.StringErrorsTest do
             GridCodecProofs.matchBitTail_wireBytes, Lynx.Term.Bitstring.extract_some,
             GridCodecProofs.interpolateInt, GridCodecProofs.integer_to_binary_bytes,
             GridCodecProofs.binarySegment_wireBytes, GridCodecProofs.append_wireBytes,
-            diagnosticPrefix, diagnosticMiddle, exception, GridCodecProofs.argumentErrorMap,
+            diagnosticPrefix, diagnosticMiddle, exception, ↓GridCodecProofs.argumentError_keys, GridCodecProofs.argumentErrorBindings,
             Bind.bind, Except.bind, Pure.pure, Except.pure, Lynx.Except.tryWith,
             Lynx.Exception.classTerm, Lynx.Exception.reason, Lynx.Term.getMapKeys, Erlang.erlang.«=:=/2»]
       · simp [aligned] at requires

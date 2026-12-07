@@ -47,7 +47,7 @@ defmodule GridCodec.Lynx.WideStringTest do
 
     law string16_decodes_every_complete_wire(wire),
       requires: is_binary(wire) and byte_size(wire) >= 2 and complete16?(wire),
-      expects:
+      ensures:
         WireString.decode16(wire) === reference16(wire) and
           WireString.decode(wire) === reference16(wire) and
           String16.decode(wire) === reference16(wire),
@@ -90,7 +90,7 @@ defmodule GridCodec.Lynx.WideStringTest do
 
     law string32_decodes_every_complete_wire(wire),
       requires: is_binary(wire) and byte_size(wire) >= 4 and complete32?(wire),
-      expects:
+      ensures:
         WireString.decode32(wire) === reference32(wire) and
           String32.decode(wire) === reference32(wire),
       proof: ~LEAN"""
@@ -132,7 +132,7 @@ defmodule GridCodec.Lynx.WideStringTest do
 
     law string16_encodes_every_supported_binary(input),
       requires: is_binary(input) and byte_size(input) <= 65_535,
-      expects:
+      ensures:
         WireString.encode16(input) === encode_reference16(input) and
           WireString.encode(input) === encode_reference16(input) and
           String16.encode(input) === encode_reference16(input),
@@ -171,7 +171,7 @@ defmodule GridCodec.Lynx.WideStringTest do
 
     law string32_encodes_every_supported_binary(input),
       requires: is_binary(input) and byte_size(input) <= 4_294_967_295,
-      expects:
+      ensures:
         WireString.encode32(input) === encode_reference32(input) and
           String32.encode(input) === encode_reference32(input),
       proof: ~LEAN"""
@@ -210,7 +210,7 @@ defmodule GridCodec.Lynx.WideStringTest do
       """
 
     law longer_strings_encode_nil_as_zero_length,
-      expects:
+      ensures:
         WireString.encode16(nil) === <<0, 0>> and
           WireString.encode(nil) === <<0, 0>> and
           String16.encode(nil) === <<0, 0>> and

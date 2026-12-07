@@ -14,7 +14,7 @@ defmodule GridCodec.Lynx.StringRoundtripTest do
       requires:
         is_binary(input) and byte_size(input) > 0 and byte_size(input) <= 255 and
           is_binary(remainder),
-      expects: WireString.decode8(WireString.encode8(input) <> remainder) === {input, remainder},
+      ensures: WireString.decode8(WireString.encode8(input) <> remainder) === {input, remainder},
       proof: ~LEAN"""
       cases input <;>
         simp [«nonempty_string8_preserves_remainder:requires/2», Erlang.erlang.«is_binary/1»] at requires
@@ -93,7 +93,7 @@ defmodule GridCodec.Lynx.StringRoundtripTest do
             Lynx.Term.Bitstring.matchBinary (Lynx.Term.Bitstring.ofBits (payload ++ tailBits))
                 (.integer size) 8 =
               some (Lynx.Term.Bitstring.ofBits payload, Lynx.Term.Bitstring.ofBits tailBits) := by
-          simp only [Lynx.Term.Bitstring.matchBinary, Lynx.Term.Bitstring.ofBits,
+          simp only [Lynx.Term.Bitstring.matchBinary_eq_bitwise, Lynx.Term.Bitstring.ofBits,
             Lynx.Term.Bitstring.pack_toBits]
           simp [← payloadSize]
         rw [original, tailOriginal] at readPayload
@@ -120,7 +120,7 @@ defmodule GridCodec.Lynx.StringRoundtripTest do
 
     law null_string8_preserves_remainder(remainder),
       requires: is_binary(remainder),
-      expects: WireString.decode8(<<0, remainder::binary>>) === {nil, remainder},
+      ensures: WireString.decode8(<<0, remainder::binary>>) === {nil, remainder},
       proof: ~LEAN"""
       cases remainder <;>
         simp [«null_string8_preserves_remainder:requires/1», Erlang.erlang.«is_binary/1»] at requires

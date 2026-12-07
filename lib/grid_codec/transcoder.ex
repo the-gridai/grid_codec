@@ -163,11 +163,15 @@ defmodule GridCodec.Transcoder do
 
     source_mod = Macro.expand(source, env)
 
+    # function_exported?/3 only sees loaded modules, so compile and load the
+    # source before inspecting it. Otherwise the answer depends on load order.
+    Code.ensure_compiled!(source_mod)
+
     unless function_exported?(source_mod, :__match_meta__, 0) do
       raise CompileError,
         description:
           "Source #{inspect(source_mod)} does not export __match_meta__/0. " <>
-            "Ensure it uses GridCodec.Struct and is compiled first."
+            "Ensure it uses GridCodec.Struct."
     end
 
     meta = source_mod.__match_meta__()
@@ -215,15 +219,16 @@ defmodule GridCodec.Transcoder do
        end)}
 
     target_mod = Macro.expand(target, env)
+    Code.ensure_compiled!(target_mod)
     target_has_new_binary? = function_exported?(target_mod, :new_binary, 1)
 
     source_validation =
-      quote do
-        if function_exported?(unquote(source_mod), :validate_binary, 1) do
+      if function_exported?(source_mod, :validate_binary, 1) do
+        quote do
           unquote(source_mod).validate_binary(unquote(binary_var))
-        else
-          :ok
         end
+      else
+        :ok
       end
 
     raw_target_call =

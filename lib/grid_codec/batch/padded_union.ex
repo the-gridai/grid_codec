@@ -33,6 +33,7 @@ defmodule GridCodec.Batch.PaddedUnion do
   @seq_size 4
   @tag_size 1
   @envelope_overhead @seq_size + @tag_size
+  @max_u16 65_535
 
   defstruct [
     :binary,
@@ -61,6 +62,10 @@ defmodule GridCodec.Batch.PaddedUnion do
     max_bl = type_specs |> Enum.map(fn {_, _, bl} -> bl end) |> Enum.max(fn -> 0 end)
     envelope_size = @envelope_overhead + max_bl
 
+    if envelope_size > @max_u16 do
+      raise ArgumentError, "Envelope size #{envelope_size} exceeds u16 max (#{@max_u16})"
+    end
+
     {iodata, _seq} =
       Enum.map_reduce(entries, 0, fn entry, seq ->
         mod = entry.__struct__
@@ -78,6 +83,11 @@ defmodule GridCodec.Batch.PaddedUnion do
       end)
 
     num_entries = length(entries)
+
+    if num_entries > @max_u16 do
+      GridCodec.Group.raise_entry_count!(num_entries)
+    end
+
     header = <<envelope_size::little-16, num_entries::little-16>>
     {:ok, IO.iodata_to_binary([header | iodata])}
   end
@@ -94,26 +104,45 @@ defmodule GridCodec.Batch.PaddedUnion do
     max_bl = envelope_size - @envelope_overhead
     expected_size = @header_size + num_entries * envelope_size
 
-    if byte_size(binary) < expected_size do
-      {:error, {:insufficient_data, byte_size(binary), expected_size}}
-    else
-      tag_to_spec = Map.new(type_specs, fn {tag, _mod, _bl} = spec -> {tag, spec} end)
+    cond do
+      envelope_size < @envelope_overhead ->
+        {:error, {:invalid_envelope_size, envelope_size, @envelope_overhead}}
 
-      {:ok,
-       %__MODULE__{
-         binary: binary,
-         num_entries: num_entries,
-         envelope_size: envelope_size,
-         max_block_length: max_bl,
-         type_specs: type_specs,
-         tag_to_spec: tag_to_spec
-       }}
+      byte_size(binary) < expected_size ->
+        {:error, {:insufficient_data, byte_size(binary), expected_size}}
+
+      true ->
+        tag_to_spec = Map.new(type_specs, fn {tag, _mod, _bl} = spec -> {tag, spec} end)
+
+        {:ok,
+         %__MODULE__{
+           binary: binary,
+           num_entries: num_entries,
+           envelope_size: envelope_size,
+           max_block_length: max_bl,
+           type_specs: type_specs,
+           tag_to_spec: tag_to_spec
+         }}
     end
   end
 
   @spec count(t()) :: non_neg_integer()
   def count(%__MODULE__{num_entries: n}), do: n
 
+  @doc """
+  Reads the entry at `index`.
+
+  Returns `{:ok, {seq, tag, decoded}}`, or an error without raising when:
+
+    * `{:index_out_of_bounds, index, count}` — the index is outside the batch;
+    * `{:unknown_tag, tag}` — the entry's tag is not in the batch's spec list;
+    * `{:truncated_entry, tag, block_length, available}` — the tag's block
+      length does not fit the envelope. This happens when a batch written with
+      a smaller largest block is read with a spec list that adds a larger type;
+      entries of the original types stay readable.
+
+  `stream/1` and `to_list/1` raise `MatchError` on these errors.
+  """
   @spec get(t(), non_neg_integer()) ::
           {:ok, {non_neg_integer(), non_neg_integer(), map()}} | {:error, term()}
   def get(%__MODULE__{num_entries: n}, index) when index < 0 or index >= n do
@@ -124,10 +153,19 @@ defmodule GridCodec.Batch.PaddedUnion do
     offset = @header_size + index * batch.envelope_size
     entry_bin = binary_part(batch.binary, offset, batch.envelope_size)
     <<seq::little-32, tag::8, payload_and_padding::binary>> = entry_bin
-    {^tag, mod, bl} = Map.fetch!(batch.tag_to_spec, tag)
-    payload = binary_part(payload_and_padding, 0, bl)
-    {:ok, decoded} = mod.decode(payload, header: false)
-    {:ok, {seq, tag, decoded}}
+
+    case Map.fetch(batch.tag_to_spec, tag) do
+      {:ok, {^tag, _mod, bl}} when bl > byte_size(payload_and_padding) ->
+        {:error, {:truncated_entry, tag, bl, byte_size(payload_and_padding)}}
+
+      {:ok, {^tag, mod, bl}} ->
+        payload = binary_part(payload_and_padding, 0, bl)
+        {:ok, decoded} = mod.decode(payload, header: false)
+        {:ok, {seq, tag, decoded}}
+
+      :error ->
+        {:error, {:unknown_tag, tag}}
+    end
   end
 
   @spec stream(t()) :: Enumerable.t()

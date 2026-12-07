@@ -6,7 +6,7 @@ defmodule GridCodec.Lynx.ScalarTest do
 
   laws "fixed-width integer wire values", options: [maxRecDepth: 8192] do
     law unsigned_little_endian,
-      expects:
+      ensures:
         U8.get_value(<<9, 254, 7>>, 1, :little) === 254 and
           U16.get_value(<<9, 0x34, 0x12, 7>>, 1, :little) === 0x1234 and
           U32.get_value(<<9, 0x78, 0x56, 0x34, 0x12, 7>>, 1, :little) === 0x12345678 and
@@ -14,7 +14,7 @@ defmodule GridCodec.Lynx.ScalarTest do
             0x0123456789ABCDEF
 
     law signed_big_endian,
-      expects:
+      ensures:
         I8.get_value(<<9, 0x81, 7>>, 1, :big) === -127 and
           I16.get_value(<<9, 0xFF, 0x00, 7>>, 1, :big) === -256 and
           I32.get_value(<<9, 0xFF, 0xFE, 0xFD, 0xFC, 7>>, 1, :big) === -66052 and
@@ -22,7 +22,7 @@ defmodule GridCodec.Lynx.ScalarTest do
             -0x01020304050608
 
     law integer_null_sentinels,
-      expects:
+      ensures:
         U8.get_value(<<0xFF>>, 0, :little) === nil and
           U16.get_value(<<0xFF, 0xFF>>, 0, :little) === nil and
           U32.get_value(<<0xFFFFFFFF::32>>, 0, :big) === nil and
@@ -35,19 +35,19 @@ defmodule GridCodec.Lynx.ScalarTest do
 
   laws "boolean and byte wire values" do
     law canonical_boolean_bytes,
-      expects:
+      ensures:
         Bool.get_value(<<0>>, 0, :little) === false and
           Bool.get_value(<<1>>, 0, :little) === true and
           Bool.get_value(<<255>>, 0, :little) === nil
 
     law noncanonical_boolean_bytes,
-      expects:
+      ensures:
         Bool.get_value(<<9, 2, 0>>, 1, :little) === true and
           Bool.get_value(<<9, 254, 0>>, 1, :big) === true
 
     law byte_decoders(byte),
       requires: is_integer(byte) and byte >= 0 and byte <= 255,
-      expects:
+      ensures:
         U8.get_value(<<byte>>, 0, :little) === if(byte == 255, do: nil, else: byte) and
           Bool.get_value(<<byte>>, 0, :little) ===
             (cond do
@@ -71,7 +71,7 @@ defmodule GridCodec.Lynx.ScalarTest do
       have skipZero :
           Lynx.Term.Bitstring.matchBinary (Lynx.Term.Bitstring.ofBits bits) (.integer 0) 8 =
             some (Lynx.Term.Bitstring.ofBits [], Lynx.Term.Bitstring.ofBits bits) := by
-        simp [Lynx.Term.Bitstring.matchBinary, Lynx.Term.Bitstring.ofBits]
+        simp [Lynx.Term.Bitstring.matchBinary_eq_bitwise, Lynx.Term.Bitstring.ofBits]
       have readByte :
           Lynx.Term.Bitstring.matchInteger (Lynx.Term.Bitstring.ofBits bits) (.integer 8) 1 false false =
             some (.integer n, Lynx.Term.Bitstring.ofBits []) := by
@@ -101,7 +101,7 @@ defmodule GridCodec.Lynx.ScalarTest do
 
   laws "IEEE floating-point wire values", options: [maxRecDepth: 8192] do
     law finite_values,
-      expects:
+      ensures:
         F32.get_value(<<9, 0, 0, 0xC0, 0x3F, 7>>, 1, :little) === 1.5 and
           F64.get_value(<<9, 0xC0, 0x02, 0, 0, 0, 0, 0, 0, 7>>, 1, :big) === -2.25
   end

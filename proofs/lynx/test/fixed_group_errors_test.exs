@@ -96,7 +96,7 @@ defmodule GridCodec.Lynx.FixedGroupErrorsTest do
           null_block
         ),
         requires: is_binary(bytes) and malformed?(bytes),
-        expects:
+        ensures:
           outcomes(bytes, entry_decoder, batch_decoder, reader_width, null_block) ===
             expected_outcomes(bytes),
         proof: ~LEAN"""
@@ -159,7 +159,7 @@ defmodule GridCodec.Lynx.FixedGroupErrorsTest do
                   Elixir.GridCodec.Group.«parse_with_rest!/5», size, readByte, readEmpty,
                   Lynx.Term.Bitstring.extract,
                   interpolation, integer, segment, append, shortPrefix, shortMiddle, shortEnd, digitFour,
-                  exception, GridCodecProofs.argumentErrorMap, Bind.bind, Except.bind, Pure.pure, Except.pure,
+                  exception, ↓GridCodecProofs.argumentError_keys, GridCodecProofs.argumentErrorBindings, Bind.bind, Except.bind, Pure.pure, Except.pure,
                   Lynx.Except.tryWith, Lynx.Exception.classTerm, Lynx.Exception.reason,
                   Lynx.Term.getMapKeys, Erlang.erlang.«=:=/2»]
             · rcases wire with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨d, body⟩⟩⟩⟩
@@ -201,7 +201,7 @@ defmodule GridCodec.Lynx.FixedGroupErrorsTest do
                   Elixir.GridCodec.Group.«parse_with_rest!/2», Elixir.GridCodec.Group.«parse_with_rest!/3»,
                   Elixir.GridCodec.Group.«parse_with_rest!/5», Elixir.GridCodec.Group.«parse_with_rest!/6»,
                   Elixir.GridCodec.Group.«parse_with_rest!/8», size, enoughHeader, readWord, readByte, tailIsBinary,
-                  zero, positive, referenceLiteral, literal, exception, GridCodecProofs.argumentErrorMap,
+                  zero, positive, referenceLiteral, literal, exception, ↓GridCodecProofs.argumentError_keys, GridCodecProofs.argumentErrorBindings,
                   Bind.bind, Except.bind, Pure.pure, Except.pure,
                   Lynx.Term.Bitstring.extract_some, Lynx.Except.tryWith, Lynx.Exception.classTerm, Lynx.Exception.reason,
                   Lynx.Term.getMapKeys, Erlang.erlang.«==/2», Erlang.erlang.«=:=/2»]
@@ -216,7 +216,7 @@ defmodule GridCodec.Lynx.FixedGroupErrorsTest do
                   Elixir.GridCodec.Group.«parse_with_rest!/5», Elixir.GridCodec.Group.«parse_with_rest!/6»,
                   Elixir.GridCodec.Group.«parse_with_rest!/8», size, enoughHeader, readWord, readByte, tailIsBinary,
                   zero, bodySize, truncated, sizeOrder, interpolation, integer, segment, append, truncatedPrefix,
-                  truncatedMiddle, exception, GridCodecProofs.argumentErrorMap, Bind.bind, Except.bind, Pure.pure, Except.pure,
+                  truncatedMiddle, exception, ↓GridCodecProofs.argumentError_keys, GridCodecProofs.argumentErrorBindings, Bind.bind, Except.bind, Pure.pure, Except.pure,
                   Lynx.Term.Bitstring.extract_some, Lynx.Except.tryWith, Lynx.Exception.classTerm, Lynx.Exception.reason,
                   Lynx.Term.getMapKeys, Erlang.erlang.«==/2», Erlang.erlang.«=:=/2»]
         · simp [aligned] at requires

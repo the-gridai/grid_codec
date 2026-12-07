@@ -74,7 +74,7 @@ defmodule GridCodec.Lynx.FixedGroupWalkTest do
         is_binary(bytes) and is_integer(width) and is_integer(count) and is_integer(offset) and
           width >= 0 and count >= 0 and offset >= 0 and
           (width > 0 or count == 0) and offset + width * count <= byte_size(bytes),
-      expects: decode(bytes, width, count, offset) === reference(bytes, width, count, offset),
+      ensures: decode(bytes, width, count, offset) === reference(bytes, width, count, offset),
       proof: ~LEAN"""
       cases bytes <;>
         simp [«fixed_group_eager_reads_entries_in_wire_order:requires/4», Erlang.erlang.«is_binary/1»] at requires
@@ -125,7 +125,7 @@ defmodule GridCodec.Lynx.FixedGroupWalkTest do
             width >= 0 and count >= 0 and offset >= 0 and
             (width > 0 or count == 0) and offset + width * count <= byte_size(bytes) and
             (batch_decoder === nil or width != byte_size(null_block)),
-        expects:
+        ensures:
           decode_versioned(bytes, width, count, offset, null_block, batch_decoder) ===
             reference_versioned(bytes, width, count, offset, null_block),
         proof: ~LEAN"""

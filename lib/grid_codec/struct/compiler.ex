@@ -58,6 +58,19 @@ defmodule GridCodec.Struct.Compiler do
 
     forward_compatible_fixed_append? = forward_compatible == :fixed_append
 
+    absent_var_fields =
+      Keyword.get(
+        opts,
+        :absent_var_fields,
+        Application.get_env(:grid_codec, :absent_var_fields, :allow)
+      )
+
+    unless absent_var_fields in [:by_version, :allow] do
+      raise ArgumentError,
+            "invalid :absent_var_fields option #{inspect(absent_var_fields)}; " <>
+              "expected :by_version or :allow"
+    end
+
     # Application.get_env is used here (not compile_env) because these values
     # drive code generation conditionals in this macro body. compile_env is a
     # macro that must expand in the *calling* module's scope, but we need the
@@ -101,6 +114,10 @@ defmodule GridCodec.Struct.Compiler do
     # Resolve field types
     resolved_fields = resolve_types(fields)
     {fixed_fields, var_fields} = partition_fields(resolved_fields)
+
+    # Only codecs that opt in pass the header version to the payload decoder;
+    # the others keep the version-free `decode_payload/1`.
+    check_var_presence? = absent_var_fields == :by_version and var_fields != []
 
     # Calculate offsets
     {field_offsets, block_length} = calculate_offsets(fixed_fields, align_fields)
@@ -243,7 +260,14 @@ defmodule GridCodec.Struct.Compiler do
     decoder_body = generate_decoder(fixed_fields, var_fields, processed_groups, endian)
 
     struct_decoder_body =
-      generate_struct_decoder(fixed_fields, var_fields, processed_groups, endian, env.module)
+      generate_struct_decoder(
+        fixed_fields,
+        var_fields,
+        processed_groups,
+        endian,
+        env.module,
+        check_var_presence?
+      )
 
     getter_macro = generate_getter_macro(fixed_fields, var_fields, groups, field_offsets, endian)
 
@@ -608,7 +632,9 @@ defmodule GridCodec.Struct.Compiler do
               case payload do
                 <<known_fixed::binary-size(@__current_block_length__),
                   _unknown_fixed::binary-size(^unknown_fixed_size), after_fixed::binary>> ->
-                  decode_payload(known_fixed <> after_fixed)
+                  unquote(
+                    payload_call(quote(do: known_fixed <> after_fixed), check_var_presence?)
+                  )
 
                 _ ->
                   {:error, :invalid_binary}
@@ -620,13 +646,23 @@ defmodule GridCodec.Struct.Compiler do
               {:error, {:version_too_new, header_version, unquote(version)}}
             end
 
-            defp decode_versioned_payload(payload, %{block_length: header_block_length})
+            defp decode_versioned_payload(
+                   payload,
+                   unquote(versioned_header_pattern(check_var_presence?))
+                 )
                  when header_block_length >= @__current_block_length__ do
-              decode_payload(payload)
+              unquote(payload_call(quote(do: payload), check_var_presence?))
             end
 
-            defp decode_versioned_payload(payload, %{block_length: header_block_length}) do
-              decode_shorter_fixed_block(payload, header_block_length)
+            defp decode_versioned_payload(
+                   payload,
+                   unquote(versioned_header_pattern(check_var_presence?))
+                 ) do
+              decode_shorter_fixed_block(
+                payload,
+                header_block_length,
+                unquote_splicing(header_version_args(check_var_presence?))
+              )
             end
           end
         else
@@ -636,24 +672,44 @@ defmodule GridCodec.Struct.Compiler do
               {:error, {:version_too_new, header_version, unquote(version)}}
             end
 
-            defp decode_versioned_payload(payload, %{block_length: header_block_length})
+            defp decode_versioned_payload(
+                   payload,
+                   unquote(versioned_header_pattern(check_var_presence?))
+                 )
                  when header_block_length >= @__current_block_length__ do
-              decode_payload(payload)
+              unquote(payload_call(quote(do: payload), check_var_presence?))
             end
 
-            defp decode_versioned_payload(payload, %{block_length: header_block_length}) do
-              decode_shorter_fixed_block(payload, header_block_length)
+            defp decode_versioned_payload(
+                   payload,
+                   unquote(versioned_header_pattern(check_var_presence?))
+                 ) do
+              decode_shorter_fixed_block(
+                payload,
+                header_block_length,
+                unquote_splicing(header_version_args(check_var_presence?))
+              )
             end
           end
         end
       )
 
-      defp decode_shorter_fixed_block(payload, header_block_length) do
+      defp decode_shorter_fixed_block(
+             payload,
+             header_block_length,
+             unquote_splicing(header_version_args(check_var_presence?))
+           ) do
         case payload do
           <<fixed_data::binary-size(^header_block_length), after_fixed::binary>> ->
             padding_size = @__current_block_length__ - header_block_length
             padding = binary_part(@__null_fixed_block__, header_block_length, padding_size)
-            decode_payload(<<fixed_data::binary, padding::binary, after_fixed::binary>>)
+
+            unquote(
+              payload_call(
+                quote(do: <<fixed_data::binary, padding::binary, after_fixed::binary>>),
+                check_var_presence?
+              )
+            )
 
           _ ->
             {:error, :invalid_binary}
@@ -685,10 +741,27 @@ defmodule GridCodec.Struct.Compiler do
         __gridcodec_after_decode_result__(payload_result, header)
       end
 
-      # Internal: decode payload only (no header)
-      defp decode_payload(binary) when is_binary(binary) do
-        unquote(struct_decoder_body)
-      end
+      unquote(
+        if check_var_presence? do
+          quote do
+            # Internal: decode a payload. The second argument is the writer's
+            # header version, or 0 without a header: variable-length fields
+            # that version includes must be present.
+            defp decode_payload(binary), do: decode_payload(binary, 0)
+
+            defp decode_payload(binary, unquote(wire_version_var())) when is_binary(binary) do
+              unquote(struct_decoder_body)
+            end
+          end
+        else
+          quote do
+            # Internal: decode payload only (no header)
+            defp decode_payload(binary) when is_binary(binary) do
+              unquote(struct_decoder_body)
+            end
+          end
+        end
+      )
 
       # Internal decoder that returns map (used for tests/introspection)
       @doc false
@@ -1380,18 +1453,32 @@ defmodule GridCodec.Struct.Compiler do
     domain_val_var = Macro.var(:__wf_val__, __MODULE__)
     conversion_ast = domain_module.encode_to_wire_ast(domain_val_var, type_opts)
 
-    value_ast =
-      quote do
-        case :maps.get(unquote(field_name), unquote(data_var), nil) do
-          nil -> unquote(wire_null)
-          unquote(domain_val_var) -> unquote(conversion_ast)
-        end
-      end
-
     wire_spec = wire_binary_spec(wire_module, endian)
 
-    quote do
-      unquote(value_ast) :: unquote(wire_spec)
+    if wire_null == :nan do
+      # The BEAM cannot build a NaN float segment, so a float wire field writes
+      # its null sentinel as raw bytes.
+      size = wire_module.size()
+      null_bytes = encode_null_to_binary(:nan, size, endian)
+
+      quote do
+        case :maps.get(unquote(field_name), unquote(data_var), nil) do
+          nil -> unquote(null_bytes)
+          unquote(domain_val_var) -> <<unquote(conversion_ast)::unquote(wire_spec)>>
+        end :: binary - size(unquote(size))
+      end
+    else
+      value_ast =
+        quote do
+          case :maps.get(unquote(field_name), unquote(data_var), nil) do
+            nil -> unquote(wire_null)
+            unquote(domain_val_var) -> unquote(conversion_ast)
+          end
+        end
+
+      quote do
+        unquote(value_ast) :: unquote(wire_spec)
+      end
     end
   end
 
@@ -2146,8 +2233,10 @@ defmodule GridCodec.Struct.Compiler do
 
     quote do
       defp unquote(fn_name)(unquote(binary_var)) do
-        {value, _rest} = unquote(decode_call)
-        {:ok, value}
+        case unquote(decode_call) do
+          {value, <<>>} -> {:ok, value}
+          {_value, extra} -> {:error, {:unexpected_frame_data, byte_size(extra)}}
+        end
       end
     end
   end
@@ -2488,6 +2577,21 @@ defmodule GridCodec.Struct.Compiler do
   # structured `{:error, {:required_field_absent, field}}` at the decode/1
   # boundary. Only emitted when the struct has at least one :required field,
   # so simple schemas pay zero runtime/compile-time cost.
+  # Variable-length fields and groups are parsed by helpers that raise on
+  # malformed data. Decoding untrusted bytes must still return the documented
+  # `{:error, :invalid_binary}`, as a malformed fixed block already does.
+  defp maybe_wrap_tail_rescue(body_ast, false), do: body_ast
+
+  defp maybe_wrap_tail_rescue(body_ast, true) do
+    quote do
+      try do
+        unquote(body_ast)
+      rescue
+        _ in [ArgumentError, MatchError, FunctionClauseError] -> {:error, :invalid_binary}
+      end
+    end
+  end
+
   defp maybe_wrap_required_catch(body_ast, false), do: body_ast
 
   defp maybe_wrap_required_catch(body_ast, true) do
@@ -3248,7 +3352,9 @@ defmodule GridCodec.Struct.Compiler do
 
       body = decoder_match_body_ast(fixed_patterns, result_ast)
 
-      maybe_wrap_required_catch(body, wrap_required?)
+      body
+      |> maybe_wrap_required_catch(wrap_required?)
+      |> maybe_wrap_tail_rescue(groups != [] or var_fields != [])
     end
   end
 
@@ -3276,7 +3382,7 @@ defmodule GridCodec.Struct.Compiler do
   end
 
   # Generate a decoder that builds the struct directly (no map intermediate)
-  defp generate_struct_decoder(fixed_fields, var_fields, groups, endian, struct_module) do
+  defp generate_struct_decoder(fixed_fields, var_fields, groups, endian, struct_module, check?) do
     fixed_patterns =
       Enum.map(fixed_fields, fn {name, _type, _module, _opts} = f ->
         var = Macro.var(name, __MODULE__)
@@ -3343,7 +3449,12 @@ defmodule GridCodec.Struct.Compiler do
             quote do: %unquote(struct_module){unquote_splicing(fixed_result_pairs)}
 
           groups == [] ->
-            generate_inline_var_struct_decoder(fixed_result_pairs, var_fields, struct_module)
+            generate_inline_var_struct_decoder(
+              fixed_result_pairs,
+              var_fields,
+              struct_module,
+              check?
+            )
 
           var_fields == [] ->
             {group_steps, group_pairs, _final_rest} = generate_inline_group_steps(groups)
@@ -3361,7 +3472,7 @@ defmodule GridCodec.Struct.Compiler do
                 {name, _type, _module, _opts} = field
                 value_var = Macro.var(name, __MODULE__)
                 new_rest_var = Macro.var(:"__rest_var_#{name}__", __MODULE__)
-                binding = build_var_decode_binding(field, r_var, value_var, new_rest_var)
+                binding = build_var_decode_binding(field, r_var, value_var, new_rest_var, check?)
 
                 {bindings ++ [binding], new_rest_var}
               end)
@@ -3382,13 +3493,15 @@ defmodule GridCodec.Struct.Compiler do
 
       body = decoder_match_body_ast(fixed_patterns, result_ast)
 
-      maybe_wrap_required_catch(body, wrap_required?)
+      body
+      |> maybe_wrap_required_catch(wrap_required?)
+      |> maybe_wrap_tail_rescue(groups != [] or var_fields != [])
     end
   end
 
   # Generate inline var field decoding that builds struct directly
   # This avoids Enum.reduce and struct!/2 overhead
-  defp generate_inline_var_struct_decoder(fixed_result_pairs, var_fields, struct_module) do
+  defp generate_inline_var_struct_decoder(fixed_result_pairs, var_fields, struct_module, check?) do
     # Generate sequential decoding for each var field
     # Each step consumes part of 'rest' and produces a value
     {decode_bindings, final_rest_var} =
@@ -3396,7 +3509,7 @@ defmodule GridCodec.Struct.Compiler do
         {name, _type, _module, _opts} = field
         value_var = Macro.var(name, __MODULE__)
         new_rest_var = Macro.var(:"rest_after_#{name}", __MODULE__)
-        binding = build_var_decode_binding(field, rest_var, value_var, new_rest_var)
+        binding = build_var_decode_binding(field, rest_var, value_var, new_rest_var, check?)
 
         {bindings ++ [binding], new_rest_var}
       end)
@@ -3589,7 +3702,7 @@ defmodule GridCodec.Struct.Compiler do
         {name, _type, _module, _opts} = field
         value_var = Macro.var(:"var_#{name}", __MODULE__)
         new_rest_var = Macro.var(:"var_rest_after_#{name}", __MODULE__)
-        binding = build_var_decode_binding(field, rest_var, value_var, new_rest_var)
+        binding = build_var_decode_binding(field, rest_var, value_var, new_rest_var, false)
 
         {bindings ++ [binding], new_rest_var}
       end)
@@ -3605,7 +3718,32 @@ defmodule GridCodec.Struct.Compiler do
     end
   end
 
-  defp build_var_decode_binding({name, type, module, opts}, rest_var, value_var, new_rest_var) do
+  # `decode_versioned_payload/2` passes the header version on only for codecs
+  # with `absent_var_fields: :by_version`, so other codecs keep the shape of
+  # `decode_payload/1` and `decode_shorter_fixed_block/2`.
+  defp versioned_header_pattern(true) do
+    quote do: %{block_length: header_block_length, version: header_version}
+  end
+
+  defp versioned_header_pattern(false), do: quote(do: %{block_length: header_block_length})
+
+  defp header_version_args(true), do: [quote(do: header_version)]
+  defp header_version_args(false), do: []
+
+  defp payload_call(binary, true), do: quote(do: decode_payload(unquote(binary), header_version))
+  defp payload_call(binary, false), do: quote(do: decode_payload(unquote(binary)))
+
+  # The writer's header version inside `decode_payload/2`, for codecs with
+  # `absent_var_fields: :by_version`; 0 when the payload has no header.
+  defp wire_version_var, do: Macro.var(:gridcodec_wire_version, __MODULE__)
+
+  defp build_var_decode_binding(
+         {name, type, module, opts},
+         rest_var,
+         value_var,
+         new_rest_var,
+         check?
+       ) do
     raw_var = Macro.var(:"raw_var_#{name}", __MODULE__)
 
     decoded_value =
@@ -3623,20 +3761,31 @@ defmodule GridCodec.Struct.Compiler do
           |> wrap_required_decode(opts, name, module, nil)
       end
 
+    # A field the writer's version includes cannot be missing: the message was
+    # cut short. The tail rescue turns the raise into {:error, :invalid_binary}.
+    missing =
+      if check? do
+        quote do
+          if unquote(wire_version_var()) >= unquote(Keyword.get(opts, :since, 1)) do
+            raise ArgumentError, unquote("variable-length field #{inspect(name)} is missing")
+          end
+
+          {unquote(missing_value), <<>>}
+        end
+      else
+        quote do: {unquote(missing_value), <<>>}
+      end
+
     quote do
       {unquote(value_var), unquote(new_rest_var)} =
-        if byte_size(unquote(rest_var)) < unquote(var_prefix_size(type)) do
-          {unquote(missing_value), <<>>}
+        if unquote(rest_var) == <<>> do
+          unquote(missing)
         else
           {unquote(raw_var), __rest_after_var__} = unquote(var_decode_ast(type, rest_var))
           {unquote(decoded_value), __rest_after_var__}
         end
     end
   end
-
-  defp var_prefix_size(:string8), do: 1
-  defp var_prefix_size(:string32), do: 4
-  defp var_prefix_size(_type), do: 2
 
   # ============================================================================
   # Inline Getter Macro Generation
@@ -3683,6 +3832,15 @@ defmodule GridCodec.Struct.Compiler do
         (for example `:uuid`, fixed `char_array`). Other fields expand to the
         same code as `copy: false` — no extra allocation. Use only when you need
         to release the original refc binary while keeping the field value.
+
+      ## Older writers
+
+      Direct access reads each field at its offset in this codec's current
+      fixed-block layout. It does not check the header's `block_length`. For a
+      binary from an older writer whose fixed block is shorter, a field added
+      since then reads whatever follows that writer's block (variable data or a
+      group header), not `nil`. Use `decode/1` when binaries may come from an
+      older version; it fills fields the writer did not have.
 
       ## Examples
 
@@ -3794,11 +3952,11 @@ defmodule GridCodec.Struct.Compiler do
 
   @doc false
   def wrap_with_binary_copy(getter_ast) do
+    # A call rather than an inline `case`: getters that never return nil
+    # (char arrays) would otherwise get an unreachable `nil` clause, which the
+    # Elixir 1.20+ type checker reports at every call site.
     quote do
-      case unquote(getter_ast) do
-        nil -> nil
-        bin -> :binary.copy(bin)
-      end
+      GridCodec.Binary.copy_field(unquote(getter_ast))
     end
   end
 
@@ -3835,6 +3993,15 @@ defmodule GridCodec.Struct.Compiler do
 
       - `:header` - Binary includes header (default: `true`)
       - `:rhs` - `:value` (default) or `:binary` to compare against same field in rhs binary
+
+      ## Older writers
+
+      Direct access reads each field at its offset in this codec's current
+      fixed-block layout. It does not check the header's `block_length`. For a
+      binary from an older writer whose fixed block is shorter, a field added
+      since then reads whatever follows that writer's block (variable data or a
+      group header), not `nil`. Use `decode/1` when binaries may come from an
+      older version; it fills fields the writer did not have.
 
       ## Examples
 
@@ -4006,6 +4173,15 @@ defmodule GridCodec.Struct.Compiler do
 
           # Matches when price is encoded as null sentinel
           #{inspect(__MODULE__)}.match(price: nil)
+
+      ## Older writers
+
+      Direct access reads each field at its offset in this codec's current
+      fixed-block layout. It does not check the header's `block_length`. For a
+      binary from an older writer whose fixed block is shorter, a field added
+      since then reads whatever follows that writer's block (variable data or a
+      group header), not `nil`. Use `decode/1` when binaries may come from an
+      older version; it fills fields the writer did not have.
 
       ## Examples
 

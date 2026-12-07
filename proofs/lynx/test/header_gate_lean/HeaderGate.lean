@@ -89,11 +89,12 @@ private theorem checkComplete (a b c d e f g h : UInt8) (rest : List UInt8) (tem
   have readByte (byte : UInt8) (tail : List UInt8) :
       matchInteger (wireBytes (byte :: tail)) (.integer 8) 1 false false =
         some (.integer byte.toNat, wireBytes tail) := matchInteger_byte byte tail _
-  have decodeWord : «decode/1» (wireBytes bytes) =
-      .ok (.tuple #[.atom "ok", .map [(.atom "version", .integer (u16 g h)),
-        (.atom "schema_id", .integer (u16 e f)), (.atom "template_id", .integer (u16 c d)),
-        (.atom "block_length", .integer (u16 a b))], wireBytes rest]) := by
-    simp [bytes, «decode/1», readWord, readTail, extract_some, u16]
+  obtain ⟨decoded, decodeWord, fields⟩ : ∃ entries, «decode/1» (wireBytes bytes) =
+      .ok (.tuple #[.atom "ok", .map entries, wireBytes rest]) ∧ ∀ q, Term.mapLookup entries q =
+        Term.mapLookup (headerBindings (u16 a b) (u16 c d) (u16 e f) (u16 g h)) q :=
+    ⟨_, by simp [bytes, «decode/1», readWord, readTail, extract_some, u16]; rfl,
+      by simp only [headerBindings]; map_lookups⟩
+  have keys := keysOf _ _ fields
   have reference : «reference_header/1» (wireBytes bytes) =
       .ok (.tuple #[.atom "ok", .integer (u16 a b), .integer (u16 c d),
         .integer (u16 e f), .integer (u16 g h), wireBytes rest]) := by
@@ -106,7 +107,7 @@ private theorem checkComplete (a b c d e f g h : UInt8) (rest : List UInt8) (tem
     by_cases sid : u16 e f = schema <;>
     by_cases ver : u16 g h ≤ version <;>
     simp [«decoder_gate_agrees_with_wire_identity_and_version:ensures/4», «decode_for/4»,
-      decodeWord, «expected_gate/4», reference, «describe_header/1», Term.getMapKeys,
+      decodeWord, ↓keys, headerBindings, «expected_gate/4», reference, «describe_header/1», Term.getMapKeys,
       Term.true, Term.false, size, complete, tid, sid, ver, versionTest, Erlang.erlang.«and/2»]
 
 theorem checkAll (input template schema version : Term)
@@ -147,11 +148,12 @@ private theorem checkForwardComplete (a b c d e f g h : UInt8) (rest : List UInt
   have readByte (byte : UInt8) (tail : List UInt8) :
       matchInteger (wireBytes (byte :: tail)) (.integer 8) 1 false false =
         some (.integer byte.toNat, wireBytes tail) := matchInteger_byte byte tail _
-  have decodeWord : «decode/1» (wireBytes bytes) =
-      .ok (.tuple #[.atom "ok", .map [(.atom "version", .integer (u16 g h)),
-        (.atom "schema_id", .integer (u16 e f)), (.atom "template_id", .integer (u16 c d)),
-        (.atom "block_length", .integer (u16 a b))], wireBytes rest]) := by
-    simp [bytes, «decode/1», readWord, readTail, extract_some, u16]
+  obtain ⟨decoded, decodeWord, fields⟩ : ∃ entries, «decode/1» (wireBytes bytes) =
+      .ok (.tuple #[.atom "ok", .map entries, wireBytes rest]) ∧ ∀ q, Term.mapLookup entries q =
+        Term.mapLookup (headerBindings (u16 a b) (u16 c d) (u16 e f) (u16 g h)) q :=
+    ⟨_, by simp [bytes, «decode/1», readWord, readTail, extract_some, u16]; rfl,
+      by simp only [headerBindings]; map_lookups⟩
+  have keys := keysOf _ _ fields
   have reference : «reference_header/1» (wireBytes bytes) =
       .ok (.tuple #[.atom "ok", .integer (u16 a b), .integer (u16 c d),
         .integer (u16 e f), .integer (u16 g h), wireBytes rest]) := by
@@ -167,7 +169,7 @@ private theorem checkForwardComplete (a b c d e f g h : UInt8) (rest : List UInt
     by_cases ver : u16 g h ≤ version <;>
     by_cases blk : u16 a b ≤ reader <;>
     simp [«forward_decoder_gate_admits_newer_versions_only_with_a_larger_fixed_block:ensures/5»,
-      «decode_for_forward/5», decodeWord, «expected_forward_gate/5», reference, «describe_header/1»,
+      «decode_for_forward/5», decodeWord, ↓keys, headerBindings, «expected_forward_gate/5», reference, «describe_header/1»,
       Term.getMapKeys, Term.true, Term.false, size, complete, tid, sid, ver, blk, versionTest,
       blockTest, Erlang.erlang.«and/2»]
 

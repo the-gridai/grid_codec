@@ -168,10 +168,9 @@ theorem encode_batch (entries : List Entry) (valid : fits entries)
 
 theorem encode_batch_rejects_overflow (entries : List Entry) (valid : fits entries)
     (oversized : 4294967295 < 4 + (bodyBytes 0 entries).length) :
-    «encode_wire_entries/1» (entriesTerm entries) = .error (.error (.map [
-      (.atom "__exception__", Term.true),
-      (.atom "__struct__", .atom "Elixir.ArgumentError"),
-      (.atom "message", wireBytes "typed frame batch body exceeds 4294967295 bytes".toUTF8.data.toList)])) := by
+    ∃ errorEntries, «encode_wire_entries/1» (entriesTerm entries) = .error (.error (.map errorEntries)) ∧
+      ∀ q, Term.mapLookup errorEntries q = Term.mapLookup (GridCodecProofs.argumentErrorBindings
+        (wireBytes "typed frame batch body exceeds 4294967295 bytes".toUTF8.data.toList)) q := by
   have emit : «frame_iodata/2» (entriesTerm entries) (.integer 0) = .ok (frameData 0 entries) :=
     emit_frames 0 entries valid
   have tooLarge : (4294967295 : Int) < 4 + ((bodyBytes 0 entries).length : Int) := by omega
@@ -179,7 +178,9 @@ theorem encode_batch_rejects_overflow (entries : List Entry) (valid : fits entri
     join_frames, Lynx.Except.ok_bind, byteSize_wireBytes, Lynx.Except.ok_bind,
     Erlang.erlang.«+/2_integers», Lynx.Except.ok_bind, Erlang.erlang.«>/2_integers»]
   simp only [tooLarge, ite_true, Term.true, Lynx.Except.ok_bind]
-  rfl
+  refine ⟨_, rfl, ?_⟩
+  simp only [GridCodecProofs.argumentErrorBindings]
+  map_lookups
 
 private theorem reference_packet (entries : List Entry) :
     «reference_batch/1» (entriesTerm entries) = .ok (wireBytes (packetBytes entries)) := by

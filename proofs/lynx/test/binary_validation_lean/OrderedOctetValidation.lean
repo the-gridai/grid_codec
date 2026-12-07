@@ -91,7 +91,7 @@ theorem agrees (lower upper suffix : Term)
   have fit : (2 : Int) ≤ (tail.length : Int) + 1 + 1 := by omega
   have prepare : «__prepare_validation_binary__/2» (wireBytes (a :: b :: tail)) (.atom "false") =
       .ok (.tuple #[.atom "ok", wireBytes (a :: b :: tail)]) := by
-    simp [«__prepare_validation_binary__/2», byteSize_wireBytes, fit, Term.true, Term.false]
+    simp [«__prepare_validation_binary__/2», byteSize_wireBytes, fit, Term.true]
   have bytesValid : «validate_binary/2» (wireBytes (a :: b :: tail)) bareOpts =
       (do let errors ← «__collect_binary_validation_errors__/1» (wireBytes (a :: b :: tail));
           «__validation_error_result__/1» errors) := by
@@ -142,21 +142,25 @@ theorem rejectsShort (input : Term)
 def oldHeader : List UInt8 := [1, 0, 250, 1, 113, 0, 1, 0]
 
 private theorem oldGate (payload : List UInt8) :
-    Elixir.GridCodec.Header.«decode_for/4» (wireBytes (oldHeader ++ payload))
+    ∃ entries, Elixir.GridCodec.Header.«decode_for/4» (wireBytes (oldHeader ++ payload))
       (.integer 506) (.integer 113) (.integer 1) =
-      .ok (.tuple #[.atom "ok", .map [(.atom "version", .integer 1),
-        (.atom "schema_id", .integer 113), (.atom "template_id", .integer 506),
-        (.atom "block_length", .integer 1)], wireBytes payload]) := by
+      .ok (.tuple #[.atom "ok", .map entries, wireBytes payload]) ∧
+      ∀ q, Term.mapLookup entries q = Term.mapLookup (headerBindings 1 506 113 1) q := by
   have count : ¬ ((oldHeader ++ payload).length : Int) < 8 := by
     simp only [oldHeader, List.length_append, List.length_cons, List.length_nil, Int.natCast_add]
     omega
-  have decoded : Elixir.GridCodec.Header.«decode/1» (wireBytes (oldHeader ++ payload)) =
-      .ok (.tuple #[.atom "ok", .map [(.atom "version", .integer 1),
-        (.atom "schema_id", .integer 113), (.atom "template_id", .integer 506),
-        (.atom "block_length", .integer 1)], wireBytes payload]) := by
-    simp [oldHeader, Elixir.GridCodec.Header.«decode/1», matchInteger_wireLE16,
-      matchTail_wireBytes, extract_some]
-  simp [Elixir.GridCodec.Header.«decode_for/4», decoded, Term.getMapKeys]
+  obtain ⟨entries, decoded, fields⟩ : ∃ entries,
+      Elixir.GridCodec.Header.«decode/1» (wireBytes (oldHeader ++ payload)) =
+        .ok (.tuple #[.atom "ok", .map entries, wireBytes payload]) ∧
+      ∀ q, Term.mapLookup entries q = Term.mapLookup (headerBindings 1 506 113 1) q :=
+    ⟨_, by
+      simp [oldHeader, Elixir.GridCodec.Header.«decode/1», matchInteger_wireLE16,
+        matchTail_wireBytes, extract_some]
+      rfl, by simp only [headerBindings]; map_lookups⟩
+  have keys := keysOf _ _ fields
+  exact ⟨entries, by
+    simp [Elixir.GridCodec.Header.«decode_for/4», decoded, ↓keys, headerBindings, Term.getMapKeys],
+    fields⟩
 
 private theorem prepOld (a : UInt8) (tail : List UInt8) :
     «__prepare_validation_binary__/2» (wireBytes (oldHeader ++ (a :: tail))) (.atom "true") =
@@ -175,8 +179,10 @@ private theorem prepOld (a : UInt8) (tail : List UInt8) :
   have lastLiteral : Erlang.erlang.«binary_part/3»
       (.bitstring ⟨#[255, 255]⟩ 0 (valid_aligned _)) (.integer 1) (.integer 1) =
       .ok (wireBytes [255]) := last
-  simp [«__prepare_validation_binary__/2», «__prepare_validation_payload__/2», oldGate, byteSize_wireBytes, full, Term.false, Term.true,
-    Term.getMapKeys, first, lastLiteral, segment, join, Except.bind]
+  obtain ⟨entries, gate, fields⟩ := oldGate (a :: tail)
+  have keys := keysOf _ _ fields
+  simp [«__prepare_validation_binary__/2», «__prepare_validation_payload__/2», gate, ↓keys,
+    headerBindings, byteSize_wireBytes, full, Term.false, Term.true, Term.getMapKeys, first, lastLiteral, segment, join, Except.bind]
 
 private theorem acceptsPadded (a : UInt8) :
     «__collect_binary_validation_errors__/1» (wireBytes [a, 255]) = .ok .nil := by

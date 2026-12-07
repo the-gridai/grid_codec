@@ -21,14 +21,15 @@ defmodule GridCodec.Lynx.HeaderEquationsTest do
      }, suffix}
   end
 
+  # Lean maps list their bindings in an unspecified order, so the equations
+  # state what the decoded map binds, never the order of its entries.
   @decoder_equations ~LEAN"""
   open _root_.Lynx _root_.Lynx.Term.Bitstring GridCodecProofs in
   exact (by
     let word (low high : UInt8) : Int := (low.toNat : Int) + 256 * (high.toNat : Int)
-    let expected (a b c d e f g h : UInt8) (tail : List UInt8) : Term :=
-      .tuple #[.atom "ok", .map [(.atom "version", .integer (word g h)),
-        (.atom "schema_id", .integer (word e f)), (.atom "template_id", .integer (word c d)),
-        (.atom "block_length", .integer (word a b))], wireBytes tail]
+    let fields (a b c d e f g h : UInt8) : List (Term × Term) :=
+      [(.atom "block_length", .integer (word a b)), (.atom "template_id", .integer (word c d)),
+        (.atom "schema_id", .integer (word e f)), (.atom "version", .integer (word g h))]
     have readWord (low high : UInt8) (tail : List UInt8) :
         matchInteger (wireBytes (low :: high :: tail)) (.integer 16) 1 Bool.false Bool.true =
           some (.integer (word low high), wireBytes tail) := by
@@ -39,10 +40,14 @@ defmodule GridCodec.Lynx.HeaderEquationsTest do
           matchInteger_little_bytes [low, high] tail (valid_aligned _) 16 rfl
       | exact matchInteger_wireLE16 low high tail
     have decoder (a b c d e f g h : UInt8) (tail : List UInt8) :
-        Elixir.GridCodec.Header.«decode/1» (wireBytes (a :: b :: c :: d :: e :: f :: g :: h :: tail)) =
-          .ok (expected a b c d e f g h tail) := by
-      rw [Elixir.GridCodec.Header.«decode/1»]
-      simp only [readWord, matchTail_wireBytes, extract_some] <;> rfl
+        ∃ entries, Elixir.GridCodec.Header.«decode/1»
+            (wireBytes (a :: b :: c :: d :: e :: f :: g :: h :: tail)) =
+          .ok (.tuple #[.atom "ok", .map entries, wireBytes tail]) ∧
+          ∀ q, Term.mapLookup entries q = Term.mapLookup (fields a b c d e f g h) q :=
+      ⟨_, by
+        rw [Elixir.GridCodec.Header.«decode/1»]
+        simp only [readWord, matchTail_wireBytes, extract_some] <;> rfl,
+        by simp only [fields]; map_lookups⟩
   """
 
   @symbolic_equations ~LEAN"""
@@ -50,11 +55,15 @@ defmodule GridCodec.Lynx.HeaderEquationsTest do
         matchInteger (wireBytes (byte :: tail)) (.integer 8) 1 Bool.false Bool.false =
           some (.integer byte.toNat, wireBytes tail) := matchInteger_byte byte tail _
     have reference (a b c d e f g h : UInt8) (tail : List UInt8) :
-        «expected_from_octets/1» (wireBytes (a :: b :: c :: d :: e :: f :: g :: h :: tail)) =
-          .ok (expected a b c d e f g h tail) := by
-      rw [«expected_from_octets/1»]
-      simp only [readByte, matchTail_wireBytes, extract_some, Lynx.Except.ok_bind,
-        Erlang.erlang.«+/2_integers», Erlang.erlang.«*/2_integers»] <;> rfl
+        ∃ entries, «expected_from_octets/1»
+            (wireBytes (a :: b :: c :: d :: e :: f :: g :: h :: tail)) =
+          .ok (.tuple #[.atom "ok", .map entries, wireBytes tail]) ∧
+          ∀ q, Term.mapLookup entries q = Term.mapLookup (fields a b c d e f g h) q :=
+      ⟨_, by
+        rw [«expected_from_octets/1»]
+        simp only [readByte, matchTail_wireBytes, extract_some, Lynx.Except.ok_bind,
+          Erlang.erlang.«+/2_integers», Erlang.erlang.«*/2_integers»] <;> rfl,
+        by simp only [fields]; map_lookups⟩
     cases input <;>
       simp [«every_header_preserves_fields_and_suffix:requires/1», Erlang.erlang.«is_binary/1»] at requires
     rename_i bytes last valid
@@ -68,8 +77,10 @@ defmodule GridCodec.Lynx.HeaderEquationsTest do
       change «every_header_preserves_fields_and_suffix:ensures/1»
         (wireBytes (a :: b :: c :: d :: e :: f :: g :: h :: tail)) = _
       unfold «every_header_preserves_fields_and_suffix:ensures/1»
-      rw [decoder, Lynx.Except.ok_bind, reference, Lynx.Except.ok_bind]
-      exact Erlang.erlang.«=:=/2_self» _
+      obtain ⟨decoded, decodes, decodedFields⟩ := decoder a b c d e f g h tail
+      obtain ⟨referenced, references, referencedFields⟩ := reference a b c d e f g h tail
+      rw [decodes, Lynx.Except.ok_bind, references, Lynx.Except.ok_bind]
+      exact exactOk _ _ _ fun q => (decodedFields q).trans (referencedFields q).symm
     · simp [aligned] at requires)
   """
 
@@ -89,13 +100,14 @@ defmodule GridCodec.Lynx.HeaderEquationsTest do
         let decoded ← Elixir.GridCodec.Header.«decode/1»
           (wireBytes (52 :: 18 :: 120 :: 86 :: 188 :: 154 :: 240 :: 222 :: tail))
         Erlang.erlang.«=:=/2» decoded _) = .ok Term.true
-      rw [decoder, Lynx.Except.ok_bind]
-      rfl)
+      obtain ⟨decoded, decodes, decodedFields⟩ := decoder 52 18 120 86 188 154 240 222 tail
+      rw [decodes, Lynx.Except.ok_bind]
+      exact exactOk _ _ _ fun q => (decodedFields q).trans (by map_lookups))
     """
 
     laws "header proof by reduction", options: [maxRecDepth: 8192, maxHeartbeats: 2_000_000] do
       law header_by_reduction,
-        expects: Header.decode(@wire) === @expected,
+        ensures: Header.decode(@wire) === @expected,
         proof: ~LEAN"rfl"
     end
 
@@ -104,7 +116,7 @@ defmodule GridCodec.Lynx.HeaderEquationsTest do
       prelude "lean"
 
       law header_by_equations,
-        expects: Header.decode(@wire) === @expected,
+        ensures: Header.decode(@wire) === @expected,
         proof: %{
           @decoder_equations
           | source: @decoder_equations.source <> @concrete_equations.source
@@ -117,7 +129,7 @@ defmodule GridCodec.Lynx.HeaderEquationsTest do
 
     law every_header_preserves_fields_and_suffix(input),
       requires: is_binary(input) and byte_size(input) >= 8,
-      expects: Header.decode(input) === expected_from_octets(input),
+      ensures: Header.decode(input) === expected_from_octets(input),
       proof: %{
         @decoder_equations
         | source: @decoder_equations.source <> @symbolic_equations.source

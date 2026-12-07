@@ -95,19 +95,19 @@ defmodule GridCodec.Lynx.EnumWireTest do
 
     law enum_side_reader_preserves_every_wire_suffix(wire),
       requires: complete?(wire),
-      expects: Side.decode(wire) === reference(wire),
+      ensures: Side.decode(wire) === reference(wire),
       proof: ~LEAN"exact GridCodecProofs.EnumWire.sideWire wire requires"
 
     law enum_getters_read_both_byte_orders_at_every_valid_offset(wire, offset, width),
       requires: complete_field?(wire, offset, width),
-      expects:
+      ensures:
         {getters(wire, offset, width, :little), getters(wire, offset, width, :big)} ===
           expected_getters(wire, offset, width),
       proof: ~LEAN"exact GridCodecProofs.EnumWire.allGetters wire offset width requires"
 
     law enum_decoders_preserve_remainders_at_all_supported_widths(wire, width),
       requires: complete_field?(wire, 0, width),
-      expects: observed_decoders(wire, width) === expected_decoders(wire, width),
+      ensures: observed_decoders(wire, width) === expected_decoders(wire, width),
       proof: ~LEAN"exact GridCodecProofs.EnumWire.allDecoders wire width requires"
   end
 end

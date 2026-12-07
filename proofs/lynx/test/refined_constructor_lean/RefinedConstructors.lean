@@ -18,53 +18,128 @@ open Elixir.GridCodec.Lynx.ConstructedRefinedOctet
 
 def dispatch (extra : Nat) := Lynx.Dispatcher.ofTable Erlang.program.fun_table (extra + 16)
 def attrs (value : Term) : Term := .map [(.atom "value", value)]
-def record (cache value : Term) : Term :=
-  .map [(.atom "cache", cache), (.atom "value", value),
-    (.atom "__struct__", .atom "Elixir.GridCodec.Lynx.ConstructedRefinedOctet")]
-def updated (cache prior value : Term) : Term :=
-  .map [(.atom "value", value), (.atom "cache", cache), (.atom "value", prior),
-    (.atom "__struct__", .atom "Elixir.GridCodec.Lynx.ConstructedRefinedOctet")]
+/-- The record the update law starts from, as the law's `existing/1` helper
+builds it. -/
+def record (cache : Term) : Term :=
+  match «existing/1» cache with
+  | .ok existing => existing
+  | _ => .nil
+
+/-! The maps the constructors build, each taken from the translated code that
+builds it, so no proof restates the order of their entries. -/
+
 def constructed (value : Term) : Term :=
-  .map [(.atom "value", value), (.atom "__struct__", .atom "Elixir.GridCodec.Lynx.ConstructedRefinedOctet"),
-    (.atom "cache", .atom "cold"), (.atom "value", .atom "nil")]
+  match (do
+    let seed ← «__struct__/0»
+    Elixir.Kernel.«struct/2» (dispatch 0) seed (attrs value)) with
+  | .ok struct => struct
+  | _ => .nil
+
+def updated (cache value : Term) : Term :=
+  match Elixir.Kernel.«struct/2» (dispatch 0) (record cache) (attrs value) with
+  | .ok struct => struct
+  | _ => .nil
+
+def base (cache : Term) : Term :=
+  match Elixir.Map.«from_struct/1» (dispatch 0) (record cache) with
+  | .ok fields => fields
+  | _ => .nil
+
 def merged (cache value : Term) : Term :=
-  .map [(.atom "value", value), (.atom "cache", cache), (.atom "value", .integer 7)]
+  match Erlang.maps.«merge/2» (base cache) (attrs value) with
+  | .ok fields => fields
+  | _ => .nil
+
+/-- What a constructed record binds. -/
+def structBindings (value cache : Term) : List (Term × Term) :=
+  [(.atom "__struct__", .atom "Elixir.GridCodec.Lynx.ConstructedRefinedOctet"),
+    (.atom "value", value), (.atom "cache", cache)]
+
+/-- What the fields merged for an update bind. -/
+def mergedBindings (value cache : Term) : List (Term × Term) :=
+  [(.atom "value", value), (.atom "cache", cache)]
+
+local macro "evaluate" : tactic => `(tactic| first
+  | (cbv; done)
+  | (cbv <;> simp only [Lynx.Term.mapEntries_singleton, GridCodecProofs.enumeration_singleton] <;> cbv)
+  | cbv)
+
 def word (value : Term) : Term := Term.list [.tuple #[.atom "value", value]]
 def stringAttrs (value : Term) : Term := .map [(wireBytes "value".toUTF8.data.toList, value)]
 
-private theorem structUpdates (extra : Nat) (prior cache value : Term) :
-    Elixir.Kernel.«struct/2» (dispatch extra) (record cache prior) (attrs value) =
-      .ok (updated cache prior value) := by
-  cbv <;> simp only [Lynx.Term.mapEntries_singleton] <;> cbv
+private theorem existingRecord (cache : Term) : «existing/1» cache = .ok (record cache) := rfl
+
+private theorem structUpdates (extra : Nat) (cache value : Term) :
+    Elixir.Kernel.«struct/2» (dispatch extra) (record cache) (attrs value) =
+      .ok (updated cache value) := by
+  evaluate
 
 private theorem structDefault (extra : Nat) (value : Term) :
     (do
       let seed ← «__struct__/0»
       Elixir.Kernel.«struct/2» (dispatch extra) seed (attrs value)) = .ok (constructed value) := by
-  cbv <;> simp only [Lynx.Term.mapEntries_singleton] <;> cbv
+  evaluate
+
+private theorem fromStruct (extra : Nat) (cache : Term) :
+    Elixir.Map.«from_struct/1» (dispatch extra) (record cache) = .ok (base cache) := by
+  evaluate
+
+private theorem mergeStep (cache value : Term) :
+    Erlang.maps.«merge/2» (base cache) (attrs value) = .ok (merged cache value) := by
+  evaluate
+
+private theorem constructedShape (value : Term) :
+    ∃ entries, constructed value = .map entries ∧
+      ∀ q, Term.mapLookup entries q = Term.mapLookup (structBindings value (.atom "cold")) q := by
+  refine ⟨?entries, ?shape, ?fields⟩
+  case shape =>
+    evaluate <;> rfl
+  case fields =>
+    simp only [structBindings]
+    map_lookups
+
+private theorem updatedShape (cache value : Term) :
+    ∃ entries, updated cache value = .map entries ∧
+      ∀ q, Term.mapLookup entries q = Term.mapLookup (structBindings value cache) q := by
+  refine ⟨?entries, ?shape, ?fields⟩
+  case shape =>
+    evaluate <;> rfl
+  case fields =>
+    simp only [structBindings]
+    map_lookups
+
+private theorem mergedShape (cache value : Term) :
+    ∃ entries, merged cache value = .map entries ∧
+      ∀ q, Term.mapLookup entries q = Term.mapLookup (mergedBindings value cache) q := by
+  refine ⟨?entries, ?shape, ?fields⟩
+  case shape =>
+    evaluate <;> rfl
+  case fields =>
+    simp only [mergedBindings]
+    map_lookups
 
 private theorem normalized (extra : Nat) (value : Term) :
     «__normalize_keys__/1» (dispatch extra) (attrs value) = .ok (attrs value) := by
-  cbv <;> simp only [Lynx.Term.mapEntries_singleton] <;> cbv
+  cbv <;> simp only [Lynx.Term.mapEntries_singleton, GridCodecProofs.enumeration_singleton] <;> cbv
 
 private theorem normalizedString (extra : Nat) (value : Term) :
     «__normalize_keys__/1» (dispatch extra) (stringAttrs value) = .ok (attrs value) := by
-  cbv <;> simp only [Lynx.Term.mapEntries_singleton] <;> cbv
+  cbv <;> simp only [Lynx.Term.mapEntries_singleton, GridCodecProofs.enumeration_singleton] <;> cbv
 
 private theorem keywordAttrs (extra : Nat) (value : Term) :
     Elixir.Map.«new/1» (dispatch extra) (word value) = .ok (attrs value) := by
   cbv
 
 def ok (value : Term) : Term := .tuple #[.atom "ok", value]
+/-- The cast error `__cast__/1` returns, built by `ValidationError.cast_error/5`. -/
 def castError (value : Term) : Term :=
-  .tuple #[.atom "error", .map [
-    (.atom "details", .map [
-      (.atom "description", wireBytes "must be below 128".toUTF8.data.toList),
-      (.atom "module", .atom "Elixir.GridCodec.Lynx.ConstructedRefinedOctet"),
-      (.atom "value", value), (.atom "type", .atom "Elixir.GridCodec.Lynx.LowOctet"),
-      (.atom "field", .atom "value")]),
-    (.atom "code", .atom "cast_error"), (.atom "__exception__", .atom "true"),
-    (.atom "__struct__", .atom "Elixir.GridCodec.ValidationError")]]
+  .tuple #[.atom "error",
+    match Elixir.GridCodec.ValidationError.«cast_error/5»
+        (.atom "Elixir.GridCodec.Lynx.ConstructedRefinedOctet") (.atom "value")
+        (.atom "Elixir.GridCodec.Lynx.LowOctet") value
+        (wireBytes "must be below 128".toUTF8.data.toList) with
+    | .ok error => error
+    | _ => .nil]
 
 def legal (value : Term) : Prop :=
   value = .atom "nil" ∨ ∃ n : Int, value = .integer n ∧ 0 ≤ n ∧ n ≤ 255
@@ -154,8 +229,10 @@ private theorem newMap (extra : Nat) (entries : List (Term × Term)) (value : Te
     | other => Except.error (.error (.tuple #[.atom "case_clause", other]))) = _
   rw [cast]
   cases rejected : rejects value
-  · have checked : «__validate__/1» (constructed value) = .ok (.atom "ok") :=
-      validRecord _ value rfl valid rejected
+  · obtain ⟨fields, shape, bound⟩ := constructedShape value
+    have checked : «__validate__/1» (constructed value) = .ok (.atom "ok") := by
+      rw [shape]
+      exact validRecord _ value (by rw [GridCodecProofs.keysOf _ _ bound]; rfl) valid rejected
     simp only [Bool.false_eq_true, ite_false, Lynx.Except.ok_bind, ok]
     change (do
       let struct ← (do let seed ← «__struct__/0»; Elixir.Kernel.«struct/2» (dispatch extra) seed (attrs value))
@@ -179,24 +256,28 @@ private theorem newKeyword (extra : Nat) (value : Term) :
 private theorem updatedMap (extra : Nat) (entries : List (Term × Term)) (value cache : Term)
     (valid : legal value)
     (keys : «__normalize_keys__/1» (dispatch extra) (.map entries) = .ok (attrs value)) :
-    «update/2» (dispatch (extra + 1)) (record cache (.integer 7)) (.map entries) =
-      if rejects value then .ok (castError value) else .ok (ok (updated cache (.integer 7) value)) := by
+    «update/2» (dispatch (extra + 1)) (record cache) (.map entries) =
+      if rejects value then .ok (castError value) else .ok (ok (updated cache value)) := by
   have cast : «__cast__/1» (merged cache value) =
-      if rejects value then .ok (castError value) else .ok (ok (attrs value)) :=
-    castFields _ value (.inl rfl) valid
+      if rejects value then .ok (castError value) else .ok (ok (attrs value)) := by
+    obtain ⟨fields, shape, bound⟩ := mergedShape cache value
+    rw [shape]
+    apply castFields _ value (.inl _) valid
+    simp [Erlang.maps.«find/2», bound, mergedBindings, GridCodecProofs.lookup_cons,
+      GridCodecProofs.lookup_nil, Term.compareExact_eq_atom, ok]
   rw [«update/2».eq_def]
   have notList : Erlang.erlang.«is_list/1» (.map entries) = .ok (.atom "false") := rfl
-  have kind : Term.getMapKeys [.atom "__struct__"] (record cache (.integer 7)) =
+  have kind : Term.getMapKeys [.atom "__struct__"] (record cache) =
       [.atom "Elixir.GridCodec.Lynx.ConstructedRefinedOctet"] := rfl
   simp only [kind, notList, Lynx.Except.guard_ok]
   change (do
-    let base ← Elixir.Map.«from_struct/1» (dispatch extra) (record cache (.integer 7))
+    let base ← Elixir.Map.«from_struct/1» (dispatch extra) (record cache)
     let keys ← «__normalize_keys__/1» (dispatch extra) (.map entries)
     let merged ← Erlang.maps.«merge/2» base keys
     let result ← «__cast__/1» merged
     match result with
     | .tuple ⟨[.atom "ok", coerced]⟩ => do
-      let struct ← Elixir.Kernel.«struct/2» (dispatch extra) (record cache (.integer 7)) coerced
+      let struct ← Elixir.Kernel.«struct/2» (dispatch extra) (record cache) coerced
       let validation ← «__validate__/1» struct
       match validation with
       | .atom "ok" => pure (ok struct)
@@ -204,26 +285,24 @@ private theorem updatedMap (extra : Nat) (entries : List (Term × Term)) (value 
       | other => Except.error (.error (.tuple #[.atom "case_clause", other]))
     | err@(.tuple ⟨[.atom "error", _]⟩) => pure err
     | other => Except.error (.error (.tuple #[.atom "case_clause", other]))) = _
-  rw [show Elixir.Map.«from_struct/1» (dispatch extra) (record cache (.integer 7)) =
-      .ok (.map [(.atom "cache", cache), (.atom "value", .integer 7)]) from rfl,
-    Lynx.Except.ok_bind, keys, Lynx.Except.ok_bind]
-  rw [show Erlang.maps.«merge/2» (.map [(.atom "cache", cache), (.atom "value", .integer 7)])
-      (attrs value) = .ok (merged cache value) from rfl, Lynx.Except.ok_bind, cast]
+  rw [fromStruct, Lynx.Except.ok_bind, keys, Lynx.Except.ok_bind, mergeStep, Lynx.Except.ok_bind, cast]
   cases rejected : rejects value
-  · have checked : «__validate__/1» (updated cache (.integer 7) value) = .ok (.atom "ok") :=
-      validRecord _ value rfl valid rejected
+  · obtain ⟨fields, shape, bound⟩ := updatedShape cache value
+    have checked : «__validate__/1» (updated cache value) = .ok (.atom "ok") := by
+      rw [shape]
+      exact validRecord _ value (by rw [GridCodecProofs.keysOf _ _ bound]; rfl) valid rejected
     simp only [Bool.false_eq_true, ite_false, Lynx.Except.ok_bind, ok]
     rw [structUpdates, Lynx.Except.ok_bind, checked]
     rfl
   · rfl
 
 private theorem updateKeyword (extra : Nat) (value cache : Term) :
-    «update/2» (dispatch (extra + 2)) (record cache (.integer 7)) (word value) =
-    «update/2» (dispatch (extra + 1)) (record cache (.integer 7)) (attrs value) := by
+    «update/2» (dispatch (extra + 2)) (record cache) (word value) =
+    «update/2» (dispatch (extra + 1)) (record cache) (attrs value) := by
   conv => lhs; rw [«update/2».eq_def]
   change (do
     let fields ← Elixir.Map.«new/1» (dispatch (extra + 1)) (word value)
-    «update/2» (dispatch (extra + 1)) (record cache (.integer 7)) fields) = _
+    «update/2» (dispatch (extra + 1)) (record cache) fields) = _
   rw [keywordAttrs, Lynx.Except.ok_bind]
 
 def acceptedObservation (value cache : Term) : Term := .tuple #[.atom "ok", value, cache]
@@ -242,14 +321,28 @@ private theorem referenceResult (value cache : Term) (valid : legal value) :
         rejectedObservation, acceptedObservation]
     all_goals rfl
 
+private theorem seeStruct (value cache : Term) (entries : List (Term × Term))
+    (bound : ∀ q, Term.mapLookup entries q = Term.mapLookup (structBindings value cache) q) :
+    «observed/1» (ok (.map entries)) = .ok (acceptedObservation value cache) := by
+  have keys := GridCodecProofs.keysOf _ _ bound
+  simp only [ok, «observed/1», ↓keys]
+  rfl
+
 private theorem seeNew (value : Term) :
-    «observed/1» (ok (constructed value)) = .ok (acceptedObservation value (.atom "cold")) := rfl
+    «observed/1» (ok (constructed value)) = .ok (acceptedObservation value (.atom "cold")) := by
+  obtain ⟨fields, shape, bound⟩ := constructedShape value
+  rw [shape]
+  exact seeStruct _ _ _ bound
 
 private theorem seeUpdated (value cache : Term) :
-    «observed/1» (ok (updated cache (.integer 7) value)) = .ok (acceptedObservation value cache) := rfl
+    «observed/1» (ok (updated cache value)) = .ok (acceptedObservation value cache) := by
+  obtain ⟨fields, shape, bound⟩ := updatedShape cache value
+  rw [shape]
+  exact seeStruct _ _ _ bound
 
 private theorem seeError (value : Term) :
-    «observed/1» (castError value) = .ok (rejectedObservation value) := rfl
+    «observed/1» (castError value) = .ok (rejectedObservation value) := by
+  evaluate
 
 private theorem atomCast (value : Term) (valid : legal value) :
     «__cast__/1» (attrs value) =
@@ -314,28 +407,29 @@ theorem update_law (value cache : Term)
   change «refined_update_checks_octets_and_preserves_runtime_virtuals:ensures/2»
     (dispatch (extra + 2)) value cache = _
   have valid := legalInput value input
-  have atom : «update/2» (dispatch (extra + 2)) (record cache (.integer 7)) (attrs value) =
-      if rejects value then .ok (castError value) else .ok (ok (updated cache (.integer 7) value)) :=
+  have atom : «update/2» (dispatch (extra + 2)) (record cache) (attrs value) =
+      if rejects value then .ok (castError value) else .ok (ok (updated cache value)) :=
     updatedMap (extra + 1) _ value cache valid (normalized (extra + 1) value)
-  have text : «update/2» (dispatch (extra + 2)) (record cache (.integer 7)) (stringAttrs value) =
-      if rejects value then .ok (castError value) else .ok (ok (updated cache (.integer 7) value)) :=
+  have text : «update/2» (dispatch (extra + 2)) (record cache) (stringAttrs value) =
+      if rejects value then .ok (castError value) else .ok (ok (updated cache value)) :=
     updatedMap (extra + 1) _ value cache valid (normalizedString (extra + 1) value)
-  have word : «update/2» (dispatch (extra + 2)) (record cache (.integer 7)) (word value) =
-      if rejects value then .ok (castError value) else .ok (ok (updated cache (.integer 7) value)) := by
+  have word : «update/2» (dispatch (extra + 2)) (record cache) (word value) =
+      if rejects value then .ok (castError value) else .ok (ok (updated cache value)) := by
     rw [updateKeyword]
     exact updatedMap extra _ value cache valid (normalized extra value)
-  simp only [«refined_update_checks_octets_and_preserves_runtime_virtuals:ensures/2»]
+  simp only [«refined_update_checks_octets_and_preserves_runtime_virtuals:ensures/2», existingRecord,
+    Lynx.Except.ok_bind]
   change (do
-    let atomResult ← «update/2» (dispatch (extra + 2)) (record cache (.integer 7)) (attrs value)
+    let atomResult ← «update/2» (dispatch (extra + 2)) (record cache) (attrs value)
     let atomObs ← «observed/1» atomResult
     let atomRef ← «reference/2» value cache
     Lynx.Except.andAlso
       (Lynx.Except.andAlso (Erlang.erlang.«=:=/2» atomObs atomRef) (do
-        let result ← «update/2» (dispatch (extra + 2)) (record cache (.integer 7)) (stringAttrs value)
+        let result ← «update/2» (dispatch (extra + 2)) (record cache) (stringAttrs value)
         let observed ← «observed/1» result
         let expected ← «reference/2» value cache
         Erlang.erlang.«=:=/2» observed expected)) (do
-      let result ← «update/2» (dispatch (extra + 2)) (record cache (.integer 7))
+      let result ← «update/2» (dispatch (extra + 2)) (record cache)
         (GridCodecProofs.RefinedConstructors.word value)
       let observed ← «observed/1» result
       let expected ← «reference/2» value cache

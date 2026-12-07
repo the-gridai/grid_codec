@@ -64,6 +64,10 @@ defmodule GridCodec.Batch.PerTypeGroups do
     module_to_spec = Map.new(type_specs, fn {_tag, mod, _bl} = spec -> {mod, spec} end)
     num_types = length(type_specs)
 
+    if num_types > 255 do
+      raise ArgumentError, "Batch type count #{num_types} exceeds u8 max (255)"
+    end
+
     empty_buckets = Map.new(type_specs, fn {tag, _, _} -> {tag, []} end)
 
     {classified, _seq} =
@@ -89,6 +93,14 @@ defmodule GridCodec.Batch.PerTypeGroups do
         entries_for_type = buckets |> Map.fetch!(tag) |> :lists.reverse()
         entry_size = @seq_size + bl
         num_in_group = length(entries_for_type)
+
+        if entry_size > 65_535 do
+          raise ArgumentError, "Entry size #{entry_size} exceeds u16 max (65535)"
+        end
+
+        if num_in_group > 65_535 do
+          GridCodec.Group.raise_entry_count!(num_in_group)
+        end
 
         encoded =
           Enum.map(entries_for_type, fn {seq, entry} ->

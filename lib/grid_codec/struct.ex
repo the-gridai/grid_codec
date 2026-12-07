@@ -82,6 +82,16 @@ defmodule GridCodec.Struct do
     the option to all readers before a later release bumps `version` and appends
     fields. The capability is exported to and loaded from `.grid` files as
     `forward_compatible: fixed_append`.
+  - `:absent_var_fields` - `:allow` (default) or `:by_version`. With `:allow`,
+    a message that ends before a trailing variable-length field decodes with
+    that field absent (`nil` or its `:default`). With `:by_version`, `decode`
+    returns `{:error, :invalid_binary}` when a message ends before a
+    variable-length field whose `since:` (default 1) is at or below the header
+    version, because such a message was truncated; fields added in a later
+    version still read as absent from older writers, and header-less decoding
+    never checks. Turn it on only once every appended variable-length field
+    has the `since:` of the version that added it. The default comes from
+    `config :grid_codec, absent_var_fields: ...`.
   - `:name` - Stable type name for serialization (default: full module path, e.g.,
     `"MyApp.Events.OrderSubmitted"`). Set explicitly for short names.
     Used by `__type__/0` and `GridCodec.Registry.lookup_by_type/1` for EventStore integration.

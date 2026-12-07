@@ -7,6 +7,11 @@ defmodule GridCodec.BinaryInspector do
   - Resolve schema via registry (for framed binaries)
   - Show fixed-field layout with offsets, sizes, raw bytes, and extracted values
   - Summarize variable fields and groups from schema metadata
+
+  Fixed fields are read at their offsets in the schema module's current layout.
+  The header's `block_length` is reported but not used to bound those reads, so
+  for a binary from an older writer with a shorter fixed block, fields added
+  since then show the bytes that follow that writer's block.
   """
 
   import Kernel, except: [inspect: 1, inspect: 2]

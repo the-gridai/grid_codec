@@ -77,7 +77,7 @@ defmodule GridCodec.Lynx.EnumDispatchTest do
 
     law enum_generated_clauses_follow_declaration_order(declarations, label, code),
       requires: declarations?(declarations) and is_atom(label) and is_integer(code),
-      expects:
+      ensures:
         generated_dispatch(declarations, label, code) ===
           {declared_code(declarations, label), declared_label(declarations, code)},
       proof: ~LEAN"exact GridCodecProofs.EnumDispatch.dispatch declarations label code requires"
@@ -89,7 +89,7 @@ defmodule GridCodec.Lynx.EnumDispatchTest do
           fallback_var
         ),
         requires: declarations?(declarations),
-        expects:
+        ensures:
           generated_cases(declarations, input, null, fallback_var) ===
             case_reference(declarations, input, null, fallback_var),
         proof:

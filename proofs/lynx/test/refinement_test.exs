@@ -71,7 +71,7 @@ defmodule GridCodec.Lynx.RefinementTest do
 
   laws "refinement boundary expansion", options: [maxRecDepth: 8192] do
     law refined_coercion_preserves_base_results_and_checks_the_coerced_value(value, reason),
-      expects:
+      ensures:
         {coerce({:base_result, {:ok, nil}}), coerce({:base_result, {:error, reason}}),
          coerce({:base_result, {:ok, {:accept, value}}}),
          coerce({:base_result, {:ok, {:reject, reason}}})} ===
@@ -82,7 +82,7 @@ defmodule GridCodec.Lynx.RefinementTest do
       """
 
     law refined_validation_respects_base_failure_nil_and_refinement_result(value, reason),
-      expects:
+      ensures:
         {validate({:base_failure, reason}), validate(nil), validate({:accept, value}),
          validate({:reject, reason})} ===
           {{:error, reason}, :ok, :ok, expected_rejection(reason)},
@@ -142,7 +142,7 @@ defmodule GridCodec.Lynx.RefinementTest do
 
     law validated_and_unchecked_refined_octet_writers_respect_the_boundary(value),
       requires: is_integer(value) and value >= 0 and value <= 255,
-      expects:
+      ensures:
         CheckedRefinedOctet.encode(%CheckedRefinedOctet{value: value}, header: false) ===
           checked_reference(value) and
           UncheckedRefinedOctet.encode(%UncheckedRefinedOctet{value: value}, header: false) ===
@@ -150,7 +150,7 @@ defmodule GridCodec.Lynx.RefinementTest do
       proof: ~LEAN"exact GridCodecProofs.Refinement.public_writers value requires"
 
     law refined_octet_writers_preserve_the_base_nil_sentinel,
-      expects:
+      ensures:
         {CheckedRefinedOctet.encode(%CheckedRefinedOctet{}, header: false),
          UncheckedRefinedOctet.encode(%UncheckedRefinedOctet{}, header: false)} ===
           {{:ok, <<255>>}, {:ok, <<255>>}},
@@ -158,7 +158,7 @@ defmodule GridCodec.Lynx.RefinementTest do
 
     law refined_octet_reads_base_wire_and_checks_explicit_decoded_validation(value, suffix),
       requires: is_integer(value) and value >= 0 and value <= 255 and is_binary(suffix),
-      expects:
+      ensures:
         (
           wire = <<value, suffix::binary>>
 
