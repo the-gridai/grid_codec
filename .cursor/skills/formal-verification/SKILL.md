@@ -16,7 +16,7 @@ even when every runtime test passes.
 
 | Piece | Version | Where it is pinned |
 |-------|---------|--------------------|
-| Elixir | 1.21.0-rc.0 | CI `lynx-proofs` job, `proofs/lynx/README.md` |
+| Elixir | 1.21.0-rc.0 | CI `lynx.yml` workflow, `proofs/lynx/README.md` |
 | Erlang/OTP | 29.0.1 | same |
 | Lean | 4.36.0 | `proofs/lynx/lean-toolchain` (install via `elan`) |
 | Lynx | `rparcus/lynx` `integration` `ef6fd33…` (main `897f785` + #30, #34–#39) | `proofs/lynx/mix.exs` (`ref:`) |
@@ -155,7 +155,10 @@ row **Partial/Open**, and continue with the next contract.
 
 ## CI
 
-`.github/workflows/ci.yml` job **Lynx Proofs** installs Elixir 1.21.0-rc.0 /
-OTP 29.0.1 and `elan`, caches `proofs/lynx/deps` (including Lynx's built Lean
-library) and `~/.elan/toolchains`, then runs the uncached suite and
-`coverage.exs`.
+`.github/workflows/lynx.yml` (**Lynx Proofs**) runs when `lib/`, `mix.exs`,
+`mix.lock`, `proofs/lynx/`, the ledger or the workflow changes. It installs
+Elixir 1.21.0-rc.0 / OTP 29.0.1 and `elan`, caches `proofs/lynx/deps`
+(including Lynx's built Lean library) and `~/.elan/toolchains`, and runs the
+uncached suite in four partitions (`mix test --partitions 4`); partition 1
+also runs `coverage.exs`. To reproduce one partition locally, run
+`LYNX_CACHE=0 MIX_TEST_PARTITION=2 mix test --partitions 4`.

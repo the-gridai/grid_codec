@@ -1,0 +1,86 @@
+name: Lynx Proofs
+
+# The proofs cover compiled library code, so only changes that can affect them
+# start this workflow.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "lib/**"
+      - "mix.exs"
+      - "mix.lock"
+      - "proofs/lynx/**"
+      - "docs/verification-coverage.md"
+      - ".github/workflows/lynx.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "lib/**"
+      - "mix.exs"
+      - "mix.lock"
+      - "proofs/lynx/**"
+      - "docs/verification-coverage.md"
+      - ".github/workflows/lynx.yml"
+
+concurrency:
+  group: lynx-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lynx-proofs:
+    name: Lynx Proofs (${{ matrix.partition }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Keep in step with --partitions below. mix test deals the sorted test
+        # files out in turn, so each partition gets a similar share of groups.
+        partition: [1, 2, 3, 4]
+    env:
+      LYNX_ELIXIR_VERSION: "1.21.0-rc.0"
+      LYNX_OTP_VERSION: "29.0.1"
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Elixir
+        uses: erlef/setup-beam@v1
+        with:
+          elixir-version: ${{ env.LYNX_ELIXIR_VERSION }}
+          otp-version: ${{ env.LYNX_OTP_VERSION }}
+          version-type: strict
+
+      - name: Install Lean toolchain manager
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Restore Lean and proof dependencies cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.elan/toolchains
+            proofs/lynx/deps
+            proofs/lynx/_build
+          key: ${{ runner.os }}-lynx-${{ env.LYNX_ELIXIR_VERSION }}-${{ env.LYNX_OTP_VERSION }}-${{ hashFiles('proofs/lynx/mix.lock', 'proofs/lynx/lean-toolchain') }}
+          restore-keys: |
+            ${{ runner.os }}-lynx-${{ env.LYNX_ELIXIR_VERSION }}-${{ env.LYNX_OTP_VERSION }}-
+
+      - name: Install dependencies
+        working-directory: proofs/lynx
+        run: mix deps.get --only test
+
+      - name: Check proofs (uncached)
+        working-directory: proofs/lynx
+        env:
+          LYNX_CACHE: "0"
+          MIX_TEST_PARTITION: ${{ matrix.partition }}
+        run: mix test --partitions 4
+
+      - name: Check coverage inventory
+        if: matrix.partition == 1
+        working-directory: proofs/lynx
+        run: elixir coverage.exs
