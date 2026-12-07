@@ -20,6 +20,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Truncated variable-length data** — the new codec option
+  `absent_var_fields: :by_version` (or
+  `config :grid_codec, absent_var_fields: :by_version`) makes `decode` return
+  `{:error, :invalid_binary}` when a message ends before a variable-length
+  field that its header version includes (the field's `since:`, default 1, is
+  at or below that version), instead of decoding the field as `nil` or its
+  default. Fields added in a later version still read as absent from older
+  writers, and header-less decoding is never checked. The default, `:allow`,
+  keeps the current reading, because codecs that appended string fields
+  without `version:` and `since:` rely on it for their stored messages
+  (#33).
+  *Migration:* none for the default. Before opting in, give every appended
+  variable-length field the `since:` of the version that added it; see
+  `docs/schema-evolution.md`.
 - **Batch reads of unknown tags and short envelopes** —
   `GridCodec.Batch.PaddedUnion.get/2` and `GridCodec.Batch.TypedFrames.get/2`
   (and so `GridCodec.Batch.get/2`) return `{:error, {:unknown_tag, tag}}` for

@@ -77,6 +77,87 @@ defmodule GridCodec.MalformedDecodeTest do
     end
   end
 
+  defmodule StrictNamed do
+    use GridCodec.Struct,
+      template_id: 80,
+      absent_var_fields: :by_version,
+      doc_examples: false
+
+    defcodec do
+      field :id, :u8
+      field :name, :string16
+    end
+  end
+
+  defmodule NamedV1 do
+    use GridCodec.Struct, template_id: 79, version: 1, doc_examples: false
+
+    defcodec do
+      field :id, :u8
+      field :name, :string16
+    end
+  end
+
+  defmodule NamedV2 do
+    use GridCodec.Struct,
+      template_id: 79,
+      version: 2,
+      absent_var_fields: :by_version,
+      doc_examples: false
+
+    defcodec do
+      field :id, :u8
+      field :name, :string16
+      field :note, :string16, since: 2
+    end
+  end
+
+  describe "absent_var_fields: :by_version" do
+    test "requires fields the header version includes" do
+      {:ok, framed} = StrictNamed.encode(%StrictNamed{id: 1, name: "hello"})
+
+      # Cut right after the fixed block, at the start of `name`.
+      assert StrictNamed.decode(binary_part(framed, 0, 9)) == {:error, :invalid_binary}
+
+      header = %{block_length: 1, template_id: 80, schema_id: 0, version: 1}
+
+      assert StrictNamed.decode(<<1>>, header: false, __gridcodec_header__: header) ==
+               {:error, :invalid_binary}
+    end
+
+    test "reads fields added in a later version as absent from older writers" do
+      {:ok, old} = NamedV1.encode(%NamedV1{id: 1, name: "a"})
+      assert {:ok, %NamedV2{id: 1, name: "a", note: nil}} = NamedV2.decode(old)
+
+      {:ok, current} = NamedV2.encode(%NamedV2{id: 1, name: "a"})
+      cut = binary_part(current, 0, byte_size(current) - 2)
+      assert NamedV2.decode(cut) == {:error, :invalid_binary}
+    end
+
+    test "does not check header-less decoding" do
+      assert {:ok, %StrictNamed{id: 1, name: nil}} = StrictNamed.decode(<<1>>, header: false)
+    end
+  end
+
+  test "by default a missing trailing variable-length field reads as absent" do
+    # Codecs that appended string fields without `version:` and `since:` rely
+    # on this to read their stored messages.
+    {:ok, framed} = Named.encode(%Named{id: 1, name: "hello"})
+    assert {:ok, %Named{id: 1, name: nil}} = Named.decode(binary_part(framed, 0, 9))
+  end
+
+  test "an unknown absent_var_fields value fails to compile" do
+    assert_raise ArgumentError, ~r/absent_var_fields/, fn ->
+      defmodule BadAbsentVarFields do
+        use GridCodec.Struct, template_id: 81, absent_var_fields: :sometimes
+
+        defcodec do
+          field :name, :string16
+        end
+      end
+    end
+  end
+
   test "a scalar frame must contain exactly its value" do
     {:ok, payload} = Book.encode(%{book() | labels: ["ab"]}, header: false)
     {:ok, decoded} = Book.decode(payload, header: false)
