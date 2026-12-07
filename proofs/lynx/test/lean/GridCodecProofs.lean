@@ -236,6 +236,29 @@ theorem matchBinary_wireBytes (bytes : List UInt8) (length : Nat) (fits : length
   have result := matchBinary_byte_prefix (bytes.take length) (bytes.drop length)
   rwa [List.take_append_drop, List.length_take, Nat.min_eq_left fits] at result
 
+open Lynx.Term.Bitstring in
+/-- An unsigned `width`-byte integer read from a binary depends only on its first
+`width` bytes and leaves the rest. -/
+theorem matchInteger_wireBytes (bytes : List UInt8) (width : Nat) (little : Bool)
+    (fits : width ≤ bytes.length) :
+    matchInteger (wireBytes bytes) (.integer ((width * 8 : Nat) : Int)) 1 false little =
+      some (.integer (decodeInteger (toBits ⟨(bytes.take width).toArray⟩ 0) little : Nat),
+        wireBytes (bytes.drop width)) := by
+  have whole : wireBytes bytes =
+      ofBits (toBits ⟨(bytes.take width).toArray⟩ 0 ++ toBits ⟨(bytes.drop width).toArray⟩ 0) := by
+    have joined := (ofBits_append_wireBytes (bytes.take width) (bytes.drop width)).symm
+    rwa [List.take_append_drop] at joined
+  have size : (toBits ⟨(bytes.take width).toArray⟩ 0).length = width * 8 := by
+    simpa [ByteArray.size, Nat.min_eq_left fits] using
+      aligned_bit_length ⟨(bytes.take width).toArray⟩
+  have word : ∀ head tail : List Bool,
+      matchInteger (ofBits (head ++ tail)) (.integer head.length) 1 false little =
+        some (.integer (decodeInteger head little : Nat), ofBits tail) := by
+    intro head tail
+    simp only [matchInteger, ofBits, pack_toBits]
+    simp
+  rw [whole, ← size, word, ofBits_wireBytes]
+
 theorem byteSize_wireBytes (bytes : List UInt8) :
     Erlang.erlang.«byte_size/1» (wireBytes bytes) = .ok (.integer bytes.length) := by
   simp [wireBytes, Erlang.erlang.«byte_size/1», ByteArray.size]
@@ -440,5 +463,18 @@ theorem exactOk (a b : List (Term × Term)) (rest : Term)
     Erlang.erlang.«=:=/2» (.tuple #[.atom "ok", .map a, rest]) (.tuple #[.atom "ok", .map b, rest]) =
       .ok Term.true := by
   simp [Erlang.erlang.«=:=/2», Term.compareExact_tuple, List.compareLex, mapsExact a b same]
+
+open Lynx.Term.Bitstring in
+/-- An n-byte segment keeps exactly n bytes of built bits. -/
+theorem segmentOfBits (n : Nat) (bits : List Bool) (size : bits.length = n * 8) :
+    binarySegment (ofBits bits) (.integer n) 8 = .ok (ofBits bits) := by
+  have whole : bits.take (n * 8) = bits := by rw [← size, List.take_length]
+  have full : bits.length ≤ bitSize (pack bits) ⟨bits.length % 8, Nat.mod_lt _ (by decide)⟩ := by
+    rw [pack_bitSize]; exact Nat.le_refl _
+  conv => lhs; unfold ofBits
+  simp only [binarySegment, pack_toBits]
+  have fits : n * 8 ≤ bitSize (pack bits) ⟨bits.length % 8, Nat.mod_lt _ (by decide)⟩ := by
+    rw [← size]; exact full
+  simp [fits, whole]
 
 end GridCodecProofs

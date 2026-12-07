@@ -702,18 +702,6 @@ theorem tail36OfBits (bits : List Bool) :
     matchTail (ofBits bits) (.integer 36) 8 = decide (bits.length = 288) :=
   tailOfBits bits 36
 
-/-- An n-byte segment keeps exactly n bytes of built bits. -/
-theorem segmentOfBits (n : Nat) (bits : List Bool) (size : bits.length = n * 8) :
-    binarySegment (ofBits bits) (.integer n) 8 = .ok (ofBits bits) := by
-  have whole : bits.take (n * 8) = bits := by rw [← size, List.take_length]
-  have full : bits.length ≤ bitSize (pack bits) ⟨bits.length % 8, Nat.mod_lt _ (by decide)⟩ := by
-    rw [pack_bitSize]; exact Nat.le_refl _
-  conv => lhs; unfold ofBits
-  simp only [binarySegment, pack_toBits]
-  have fits : n * 8 ≤ bitSize (pack bits) ⟨bits.length % 8, Nat.mod_lt _ (by decide)⟩ := by
-    rw [← size]; exact full
-  simp [fits, whole]
-
 /-- A PrefixedId field is a 17-byte segment. -/
 theorem segment17OfBits (bits : List Bool) (size : bits.length = 136) :
     binarySegment (ofBits bits) (.integer 17) 8 = .ok (ofBits bits) :=
