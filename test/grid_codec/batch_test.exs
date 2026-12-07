@@ -305,6 +305,40 @@ defmodule GridCodec.BatchTest do
     end
   end
 
+  describe "reads against a different spec list" do
+    test "PaddedUnion: an unknown tag is an error, not a KeyError" do
+      {:ok, binary} = PaddedUnion.encode([make_small(1)], @type_specs)
+      {:ok, batch} = PaddedUnion.decode(binary, [{1, MediumCommand, @medium_bl}])
+      assert PaddedUnion.get(batch, 0) == {:error, {:unknown_tag, 0}}
+    end
+
+    test "PaddedUnion: a block larger than the envelope is an error" do
+      {:ok, binary} = PaddedUnion.encode([make_small(1)], [{0, SmallCommand, @small_bl}])
+      {:ok, batch} = PaddedUnion.decode(binary, [{0, LargeCommand, @large_bl}])
+
+      assert PaddedUnion.get(batch, 0) ==
+               {:error, {:truncated_entry, 0, @large_bl, @small_bl}}
+    end
+
+    test "PaddedUnion: adding a larger type keeps older batches readable" do
+      older = [{0, SmallCommand, @small_bl}, {1, MediumCommand, @medium_bl}]
+      entries = [make_small(1), make_medium(2)]
+      {:ok, binary} = PaddedUnion.encode(entries, older)
+      {:ok, batch} = PaddedUnion.decode(binary, @type_specs)
+
+      assert {:ok, {0, 0, small}} = PaddedUnion.get(batch, 0)
+      assert entries_equal?(Enum.at(entries, 0), small)
+      assert {:ok, {1, 1, medium}} = PaddedUnion.get(batch, 1)
+      assert entries_equal?(Enum.at(entries, 1), medium)
+    end
+
+    test "TypedFrames: an unknown tag is an error, not a KeyError" do
+      {:ok, binary} = TypedFrames.encode([make_small(1)], @type_specs)
+      {:ok, batch} = TypedFrames.decode(binary, [{1, MediumCommand, @medium_bl}])
+      assert TypedFrames.get(batch, 0) == {:error, {:unknown_tag, 0}}
+    end
+  end
+
   # ----------------------------------------------------------------
   # by_type filtering
   # ----------------------------------------------------------------

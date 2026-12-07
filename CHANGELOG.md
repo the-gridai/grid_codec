@@ -20,6 +20,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Batch reads of unknown tags and short envelopes** —
+  `GridCodec.Batch.PaddedUnion.get/2` and `GridCodec.Batch.TypedFrames.get/2`
+  (and so `GridCodec.Batch.get/2`) return `{:error, {:unknown_tag, tag}}` for
+  an entry whose tag is not in the spec list, instead of raising `KeyError`.
+  `PaddedUnion.get/2` returns
+  `{:error, {:truncated_entry, tag, block_length, available}}` when the tag's
+  block does not fit the envelope, instead of raising `ArgumentError`.
+  `decode/2` still accepts such batches, so a batch written before a larger
+  type joined the union keeps reading its original entries. `stream/1` and
+  `to_list/1` still raise on these entries, now with `MatchError`.
+  *Migration:* code that rescued `KeyError` or `ArgumentError` around `get/2`
+  should match the new error tuples instead; `get/2` already returned
+  `{:error, term()}` for out-of-range indices.
+- **`:f32` overflow under validation** — values whose magnitude rounds to
+  infinity in single precision (`>= 2^128 - 2^103`) are rejected by codecs
+  that validate (`validate: true` or `config :grid_codec, validate: true`)
+  with an `:out_of_range` `GridCodec.ValidationError`. Before, they were
+  written as infinity on OTP 29 and read back as `nil` (earlier OTP releases
+  raise `ArgumentError` from the binary constructor). Codecs without
+  validation are unchanged. `GridCodec.Types.F32.encodable?/1` reports
+  whether a number fits.
+  *Migration:* if a validating codec now returns this error, the value was
+  already being lost; store it as `:f64`, or clamp it or set it to `nil`
+  before encoding.
 - **Float null sentinel** — `:f32` and `:f64` fields write `nil` (or a missing
   value) as their documented quiet-NaN sentinel and read it back as `nil`.
   Before, `encode` failed on `nil`, `get_value/3` and getters raised

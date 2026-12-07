@@ -165,6 +165,13 @@ defmodule GridCodec.Batch.TypedFrames do
   @spec count(t()) :: non_neg_integer()
   def count(%__MODULE__{num_entries: n}), do: n
 
+  @doc """
+  Reads the entry at `index`.
+
+  Returns `{:ok, {seq, tag, decoded}}`, `{:error, {:index_out_of_bounds, index, count}}`
+  for an index outside the batch, or `{:error, {:unknown_tag, tag}}` when the
+  frame's tag is not in the batch's spec list.
+  """
   @spec get(t(), non_neg_integer()) ::
           {:ok, {non_neg_integer(), non_neg_integer(), map()}} | {:error, term()}
   def get(%__MODULE__{num_entries: n}, index) when index < 0 or index >= n do
@@ -177,9 +184,14 @@ defmodule GridCodec.Batch.TypedFrames do
     <<_::binary-size(^offset), seq::little-32, tag::8, payload_length::little-16,
       payload::binary-size(payload_length), _::binary>> = batch.binary
 
-    {^tag, mod, _bl} = Map.fetch!(batch.tag_to_spec, tag)
-    {:ok, decoded} = mod.decode(payload, header: false)
-    {:ok, {seq, tag, decoded}}
+    case Map.fetch(batch.tag_to_spec, tag) do
+      {:ok, {^tag, mod, _bl}} ->
+        {:ok, decoded} = mod.decode(payload, header: false)
+        {:ok, {seq, tag, decoded}}
+
+      :error ->
+        {:error, {:unknown_tag, tag}}
+    end
   end
 
   @spec stream(t()) :: Enumerable.t()

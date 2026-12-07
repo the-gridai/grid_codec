@@ -274,13 +274,19 @@ defmodule GridCodec.Lynx.PaddedUnionTest do
         (.integer n) (.integer s) (.integer i) = _
       have nonneg : ¬ ((i : Int) < 0) := by omega
       have inRange : ¬ ((n : Int) ≤ i) := by omega
+      -- The payload area after seq and tag holds at least 3 bytes, so neither
+      -- block length (1 or 3) reads past the envelope.
+      have roomy : ∀ bl : Int, bl ≤ 3 → ¬ ((min (s - 8) more.length : Nat) + 1 + 1 + 1 < bl) := by
+        intro bl le
+        omega
       by_cases tag : (t.toNat : Int) = 1
       · simp [«get_reads_the_indexed_envelope:ensures/4», «batch/3», «entry_reference/3»,
           Elixir.GridCodec.Batch.PaddedUnion.«get/2», Lynx.Term.getMapKeys, part, skipped,
           seqFull, seqSlice, tagFull, tagSlice, firstByte, pair, one, tag,
           GridCodecProofs.matchTail_wireBytes, GridCodecProofs.PaddedUnion.callFirst, nonneg, inRange,
-          Erlang.erlang.«map_get/2»,
-          Lynx.Term.Bitstring.integerSegment_byte, Erlang.erlang.«=:=/2_self»]
+          Erlang.erlang.«map_get/2», Erlang.maps.«find/2», GridCodecProofs.byteSize_wireBytes,
+          GridCodecProofs.lookup_cons, GridCodecProofs.lookup_nil, Lynx.Term.compareExact_eq_integer,
+          roomy, Erlang.erlang.«and/2», Lynx.Term.Bitstring.integerSegment_byte, Erlang.erlang.«=:=/2_self»]
         first
           | rw [GridCodecProofs.PaddedUnion.callFirst]
           | rw [GridCodecProofs.PaddedUnion.callSecond]
@@ -291,8 +297,9 @@ defmodule GridCodec.Lynx.PaddedUnionTest do
           Elixir.GridCodec.Batch.PaddedUnion.«get/2», Lynx.Term.getMapKeys, part, skipped,
           seqFull, seqSlice, tagFull, tagSlice, firstByte, pair, three, tag,
           GridCodecProofs.matchTail_wireBytes, GridCodecProofs.PaddedUnion.callSecond, nonneg, inRange,
-          Erlang.erlang.«map_get/2»,
-          Lynx.Term.Bitstring.integerSegment_byte, Erlang.erlang.«=:=/2_self»]
+          Erlang.erlang.«map_get/2», Erlang.maps.«find/2», GridCodecProofs.byteSize_wireBytes,
+          GridCodecProofs.lookup_cons, GridCodecProofs.lookup_nil, Lynx.Term.compareExact_eq_integer,
+          roomy, Erlang.erlang.«and/2», Lynx.Term.Bitstring.integerSegment_byte, Erlang.erlang.«=:=/2_self»]
         first
           | rw [GridCodecProofs.PaddedUnion.callFirst]
           | rw [GridCodecProofs.PaddedUnion.callSecond]

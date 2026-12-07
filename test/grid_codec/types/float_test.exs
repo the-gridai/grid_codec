@@ -81,6 +81,47 @@ defmodule GridCodec.Types.FloatTest do
     end
   end
 
+  defmodule CheckedReading do
+    use GridCodec.Struct, template_id: 954, validate: true
+
+    defcodec do
+      field :y, :f32
+    end
+  end
+
+  describe "f32 range" do
+    # The largest finite f32, (2 - 2^-23) * 2^127, and the f64 boundary 2^128 - 2^103
+    # at which single-precision rounding reaches infinity.
+    @largest_finite (2 - :math.pow(2, -23)) * :math.pow(2, 127)
+    @overflow :math.pow(2, 128) - :math.pow(2, 103)
+
+    test "encodable?/1 accepts every value that rounds to a finite f32" do
+      assert F32.encodable?(@largest_finite)
+      assert F32.encodable?(-@largest_finite)
+      assert F32.encodable?(@overflow - :math.pow(2, 75))
+      assert F32.encodable?(0)
+      refute F32.encodable?(@overflow)
+      refute F32.encodable?(-1.0e39)
+      refute F32.encodable?(2 ** 128)
+    end
+
+    test "validating new/1 rejects values that would be stored as infinity" do
+      assert {:error, %GridCodec.ValidationError{code: :out_of_range}} =
+               CheckedReading.new(%{y: 1.0e39})
+
+      assert {:ok, %CheckedReading{y: @largest_finite}} =
+               CheckedReading.new(%{y: @largest_finite})
+    end
+
+    test "validating codecs reject overflow, plain codecs keep encoding it" do
+      assert {:error, %GridCodec.ValidationError{code: :out_of_range}} =
+               CheckedReading.encode(%CheckedReading{y: -1.0e39})
+
+      assert {:ok, binary} = Reading.encode(%Reading{id: 1, x: 1.0, y: 1.0e39})
+      assert {:ok, %Reading{y: nil}} = Reading.decode(binary)
+    end
+  end
+
   describe "null sentinel" do
     test "nil and missing floats write quiet NaN and read back as nil" do
       {:ok, struct} = Reading.new(%{id: 1})

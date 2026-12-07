@@ -129,6 +129,20 @@ defmodule GridCodec.Batch.PaddedUnion do
   @spec count(t()) :: non_neg_integer()
   def count(%__MODULE__{num_entries: n}), do: n
 
+  @doc """
+  Reads the entry at `index`.
+
+  Returns `{:ok, {seq, tag, decoded}}`, or an error without raising when:
+
+    * `{:index_out_of_bounds, index, count}` — the index is outside the batch;
+    * `{:unknown_tag, tag}` — the entry's tag is not in the batch's spec list;
+    * `{:truncated_entry, tag, block_length, available}` — the tag's block
+      length does not fit the envelope. This happens when a batch written with
+      a smaller largest block is read with a spec list that adds a larger type;
+      entries of the original types stay readable.
+
+  `stream/1` and `to_list/1` raise `MatchError` on these errors.
+  """
   @spec get(t(), non_neg_integer()) ::
           {:ok, {non_neg_integer(), non_neg_integer(), map()}} | {:error, term()}
   def get(%__MODULE__{num_entries: n}, index) when index < 0 or index >= n do
@@ -139,10 +153,19 @@ defmodule GridCodec.Batch.PaddedUnion do
     offset = @header_size + index * batch.envelope_size
     entry_bin = binary_part(batch.binary, offset, batch.envelope_size)
     <<seq::little-32, tag::8, payload_and_padding::binary>> = entry_bin
-    {^tag, mod, bl} = Map.fetch!(batch.tag_to_spec, tag)
-    payload = binary_part(payload_and_padding, 0, bl)
-    {:ok, decoded} = mod.decode(payload, header: false)
-    {:ok, {seq, tag, decoded}}
+
+    case Map.fetch(batch.tag_to_spec, tag) do
+      {:ok, {^tag, _mod, bl}} when bl > byte_size(payload_and_padding) ->
+        {:error, {:truncated_entry, tag, bl, byte_size(payload_and_padding)}}
+
+      {:ok, {^tag, mod, bl}} ->
+        payload = binary_part(payload_and_padding, 0, bl)
+        {:ok, decoded} = mod.decode(payload, header: false)
+        {:ok, {seq, tag, decoded}}
+
+      :error ->
+        {:error, {:unknown_tag, tag}}
+    end
   end
 
   @spec stream(t()) :: Enumerable.t()

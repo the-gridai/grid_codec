@@ -40,6 +40,21 @@ defmodule GridCodec.Types.F32 do
   zeros) round-trip. `nil` (or `:nan`) is written as the quiet NaN `0x7FC00000`,
   and every NaN or infinity on the wire reads back as `nil`.
 
+  ## Range
+
+  Finite values of magnitude below `2^128 - 2^103` (about `3.4028235677973366e38`)
+  round to a finite single-precision float. Larger values have no finite f32
+  encoding: on OTP 29 the binary constructor writes an infinity, which reads
+  back as `nil`, and earlier OTP releases raise `ArgumentError`.
+
+  Codecs that validate (`use GridCodec.Struct, validate: true`, or
+  `config :grid_codec, validate: true`) reject such values with an
+  `:out_of_range` `GridCodec.ValidationError` from `encode`, `new/1` and
+  `new_binary/1`, instead of storing them as `nil`. Codecs without validation
+  are unchanged.
+  If a codec legitimately carries larger magnitudes, use `:f64`, or clamp the
+  value (or set it to `nil`) before encoding.
+
   ## When to Use
 
   - Sensor data where 7 digits is sufficient
@@ -193,6 +208,23 @@ defmodule GridCodec.Types.F32 do
     end
   end
 
+  # Values at or above 2^128 - 2^103 round to infinity in binary32.
+  @overflow_threshold 340_282_356_779_733_661_637_539_395_458_142_568_448
+
+  @doc """
+  Whether a number has a finite single-precision encoding.
+
+  ## Examples
+
+      iex> GridCodec.Types.F32.encodable?(3.4028234663852886e38)
+      true
+
+      iex> GridCodec.Types.F32.encodable?(1.0e39)
+      false
+  """
+  @spec encodable?(number()) :: boolean()
+  def encodable?(v) when is_number(v), do: abs(v) < @overflow_threshold
+
   @impl true
   def validate_ast(var, field, mod) do
     quote do
@@ -201,7 +233,17 @@ defmodule GridCodec.Types.F32 do
           :ok
 
         v when is_number(v) ->
-          :ok
+          if unquote(__MODULE__).encodable?(v) do
+            :ok
+          else
+            raise GridCodec.ValidationError.out_of_range(
+                    unquote(mod),
+                    unquote(field),
+                    :f32,
+                    v,
+                    "magnitude below 2^128 - 2^103 (finite single precision)"
+                  )
+          end
 
         v ->
           raise GridCodec.ValidationError.type_mismatch(
