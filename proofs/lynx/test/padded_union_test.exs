@@ -10,16 +10,41 @@ defmodule GridCodec.Lynx.PaddedUnionTest do
   defmodule First do
     use Lynx.Recorder
 
+    defstruct [:payload]
+
     def decode(payload, header: false), do: {:ok, %{first: payload}}
+    def encode(%__MODULE__{payload: payload}, header: false), do: {:ok, payload}
   end
 
   defmodule Second do
     use Lynx.Recorder
 
+    defstruct [:payload]
+
     def decode(payload, header: false), do: {:ok, %{second: payload}}
+    def encode(%__MODULE__{payload: payload}, header: false), do: {:ok, payload}
   end
 
   @access_tags %{1 => {1, First, 1}, 2 => {2, Second, 3}}
+  @access_specs [{1, First, 1}, {2, Second, 3}]
+
+  # Entries of the two stand-in types with binary payloads. The writer pads each
+  # envelope by the declared block lengths, whatever payload the encoder returns.
+  def entries?([]), do: true
+  def entries?([%First{payload: payload} | rest]) when is_binary(payload), do: entries?(rest)
+  def entries?([%Second{payload: payload} | rest]) when is_binary(payload), do: entries?(rest)
+  def entries?(_), do: false
+
+  # Each envelope: seq, tag, payload, zero padding to the 3-byte largest block.
+  def frames([], _seq), do: <<>>
+
+  def frames([%First{payload: payload} | rest], seq),
+    do: <<seq::little-32, 1, payload::binary, 0, 0, frames(rest, seq + 1)::binary>>
+
+  def frames([%Second{payload: payload} | rest], seq),
+    do: <<seq::little-32, 2, payload::binary, frames(rest, seq + 1)::binary>>
+
+  def encoded(entries), do: PaddedUnion.encode(entries, @access_specs)
 
   def batch(binary, count, size) do
     %PaddedUnion{
@@ -103,6 +128,13 @@ defmodule GridCodec.Lynx.PaddedUnionTest do
     end
   end
 
+  test "padded union writes envelopes on the BEAM" do
+    entries = [%First{payload: <<7>>}, %Second{payload: <<1, 2, 3>>}, %First{payload: <<9>>}]
+    assert entries?(entries)
+    assert encoded(entries) == {:ok, <<8::little-16, 3::little-16, frames(entries, 0)::binary>>}
+    assert encoded([]) == {:ok, <<8, 0, 0, 0>>}
+  end
+
   test "padded union reads envelopes on the BEAM" do
     binary =
       <<8::little-16, 2::little-16, 7::little-32, 1, 9, 0, 0, 8::little-32, 2, 5, 6, 7, 99>>
@@ -117,13 +149,70 @@ defmodule GridCodec.Lynx.PaddedUnionTest do
     prelude "lean"
     postlude("padded_union_lean")
     cutoff_impls(Enumerable, except: [List])
+    cutoff &Enum.EmptyError.exception/1
+    cutoff &Kernel.inspect/1
+    cutoff &String.Chars.to_string/1
+    cutoff &Macro.classify_atom/1
+    cutoff &Enumerable.reduce/3
+    cutoff &:lists.seq/3
+    cutoff &Enum.reduce_range/5
+    cutoff &Enum.map_range/4
+    cutoff &Map.do_map/2
+    cutoff &Range.size/1
 
     dynamic(&First.decode/2)
     dynamic(&Second.decode/2)
 
+    dynamic(&First.encode/2)
+    dynamic(&Second.encode/2)
+
+    law encode_writes_each_entry_in_order(entries),
+      requires: entries?(entries) and length(entries) <= 65_535,
+      ensures:
+        encoded(entries) ===
+          {:ok, <<8::little-16, length(entries)::little-16, frames(entries, 0)::binary>>},
+      proof: ~LEAN"""
+      simp only [«encode_writes_each_entry_in_order:requires/1», Lynx.Except.andAlso] at requires
+      cases accepted : «entries?/1» entries with
+      | error _ => simp [accepted] at requires
+      | ok v =>
+        rw [accepted] at requires
+        simp only [bind, Except.bind] at requires
+        split at requires
+        · refine ⟨41, fun depth deep => ?_⟩
+          obtain ⟨k, rfl⟩ : ∃ k, depth = k + 40 + 1 := ⟨depth - 41, by omega⟩
+          obtain ⟨M, hM, first, second⟩ := GridCodecProofs.PaddedUnion.writerTags k
+          have blocks := GridCodecProofs.PaddedUnion.writerBlocks k
+          have largest := GridCodecProofs.PaddedUnion.writerLargest k
+          obtain ⟨fs, last, n, mapped, framed, len, isList⟩ :=
+            GridCodecProofs.PaddedUnion.walk (k + 40) M first second entries 0 accepted
+          obtain ⟨c, count⟩ := GridCodecProofs.PaddedUnion.integerSegmentBytes n 16 true (by decide)
+          rw [len] at requires
+          have small : ¬ (65535 < (n : Int)) := by
+            simp at requires
+            omega
+          replace count : Lynx.Term.Bitstring.integerSegment (.integer n) (.integer 16) 1 true =
+              .ok (GridCodecProofs.wireBytes c) := count
+          simp only [GridCodecProofs.PaddedUnion.writerSpecs, GridCodecProofs.PaddedUnion.D]
+            at hM blocks largest
+          simp only [GridCodecProofs.PaddedUnion.closure, GridCodecProofs.PaddedUnion.D] at mapped
+          change Lynx.sequential («encode_writes_each_entry_in_order:ensures/1»
+            (Lynx.Dispatcher.ofTable Erlang.program.fun_table (k + 40 + 1)) entries) = _
+          simp [«encode_writes_each_entry_in_order:ensures/1», «encoded/1»,
+            Elixir.GridCodec.Batch.PaddedUnion.«encode/2», hM, blocks, largest,
+            Elixir.Enum.«map_reduce/3», isList, mapped, len, framed, count, small,
+            GridCodecProofs.PaddedUnion.headerSize, GridCodecProofs.PaddedUnion.appendWire,
+            GridCodecProofs.PaddedUnion.binaryWire, GridCodecProofs.PaddedUnion.iolistHeader,
+            Erlang.erlang.«=:=/2_self»]
+          simp only [Except.bind, GridCodecProofs.PaddedUnion.appendWire]
+          simp [GridCodecProofs.PaddedUnion.iolistHeader, Erlang.erlang.«=:=/2_self»]
+        · simp at requires
+        · simp at requires
+      """
+
     law get_reads_the_indexed_envelope(binary, count, size, index),
       requires: readable?(binary, count, size, index),
-      expects:
+      ensures:
         PaddedUnion.get(batch(binary, count, size), index) ===
           entry_reference(binary, size, index),
       proof: ~LEAN"""
@@ -213,7 +302,7 @@ defmodule GridCodec.Lynx.PaddedUnionTest do
 
     law decode_follows_the_header(binary),
       requires: is_binary(binary),
-      expects:
+      ensures:
         (case decode(binary) do
            {:ok, batch} -> decoded?(binary, batch)
            other -> other === header_outcome(binary)
